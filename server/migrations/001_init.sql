@@ -175,6 +175,45 @@ CREATE TABLE IF NOT EXISTS `message_deletions` (
   UNIQUE KEY `uk_msg_user` (`message_id`, `user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='单方消息删除记录';
 
+CREATE TABLE IF NOT EXISTS `moments` (
+  `id`            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `author_id`     BIGINT UNSIGNED NOT NULL,
+  `content`       TEXT            NOT NULL,
+  `media`         JSON            NULL COMMENT '图片 hash 数组，最多 9 张',
+  `visibility`    TINYINT         NOT NULL DEFAULT 0 COMMENT '0 公开 1 私密 2 部分可见 3 不给谁看',
+  `visible_users` JSON            NULL COMMENT '内部 user_id 数组，配合 visibility=2/3',
+  `like_count`    INT             NOT NULL DEFAULT 0,
+  `comment_count` INT             NOT NULL DEFAULT 0,
+  `created_at`    DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updated_at`    DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  KEY `idx_moment_author` (`author_id`),
+  KEY `idx_moment_visibility` (`visibility`),
+  KEY `idx_moment_created` (`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='朋友圈动态';
+
+CREATE TABLE IF NOT EXISTS `moment_likes` (
+  `id`         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `moment_id`  BIGINT UNSIGNED NOT NULL,
+  `user_id`    BIGINT UNSIGNED NOT NULL,
+  `created_at` DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updated_at` DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_moment_like_user` (`moment_id`, `user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='朋友圈点赞';
+
+CREATE TABLE IF NOT EXISTS `moment_comments` (
+  `id`         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `moment_id`  BIGINT UNSIGNED NOT NULL,
+  `user_id`    BIGINT UNSIGNED NOT NULL,
+  `reply_to`   BIGINT UNSIGNED NULL COMMENT '被回复的评论 id',
+  `content`    VARCHAR(500)    NOT NULL,
+  `created_at` DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updated_at` DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  KEY `idx_moment_comment` (`moment_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='朋友圈评论';
+
 CREATE TABLE IF NOT EXISTS `user_settings` (
   `user_id`      BIGINT UNSIGNED NOT NULL,
   `notify_json`  JSON            NULL,

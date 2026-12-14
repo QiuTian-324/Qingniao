@@ -252,3 +252,71 @@ export interface MemberItem {
 export interface MemberListResp {
   list: MemberItem[]
 }
+
+// ---- 朋友圈（P4）----
+
+export type MomentVisibility = 0 | 1 | 2 | 3
+
+export interface MomentUser {
+  uid: string
+  username: string
+  nickname: string
+  avatar: string
+}
+
+export interface MomentMedia {
+  hash: string
+  url: string
+  thumbUrl: string
+  width: number
+  height: number
+  size: number
+  mime: string
+}
+
+export interface MomentCommentItem {
+  id: number
+  user: MomentUser
+  content: string
+  replyTo: number | null
+  replyToUser?: MomentUser | null
+  mine: boolean
+  createdAt: string
+}
+
+export interface MomentItem {
+  id: number
+  author: MomentUser
+  content: string
+  media: MomentMedia[]
+  visibility: MomentVisibility
+  visibleUsers: string[]
+  likeCount: number
+  liked: boolean
+  likeUsers: MomentUser[]
+  commentCount: number
+  comments: MomentCommentItem[]
+  mine: boolean
+  createdAt: string
+}
+
+export interface MomentListResp {
+  total: number
+  page: number
+  pageSize: number
+  list: MomentItem[]
+}
+
+export interface MomentLikeResp {
+  momentId: number
+  liked: boolean
+  likeCount: number
+  likeUsers: MomentUser[]
+}
+
+export interface CreateMomentPayload {
+  content: string
+  mediaHashes: string[]
+  visibility: MomentVisibility
+  visibleUsers: string[]
+}

@@ -52,6 +52,7 @@ func main() {
 			&model.User{}, &model.Friendship{}, &model.FriendRequest{}, &model.FriendGroup{},
 			&model.Conversation{}, &model.ConversationMember{}, &model.Message{},
 			&model.File{}, &model.MessageDeletion{},
+			&model.Moment{}, &model.MomentLike{}, &model.MomentComment{},
 		); err != nil {
 			lg.Error("数据库迁移失败", "err", err)
 			os.Exit(1)
@@ -74,6 +75,7 @@ func main() {
 	userRepo := repository.NewUserRepo(db)
 	friendRepo := repository.NewFriendRepo(db)
 	chatRepo := repository.NewChatRepo(db)
+	momentRepo := repository.NewMomentRepo(db)
 
 	hub := ws.NewHub(rdb, tm, lg)
 
@@ -82,6 +84,7 @@ func main() {
 	friendSvc := service.NewFriendService(userRepo, friendRepo, rdb, hub, lg)
 	chatSvc := service.NewChatService(userRepo, friendRepo, chatRepo, hub, lg)
 	fileSvc := service.NewFileService(chatRepo, "data/files", lg)
+	momentSvc := service.NewMomentService(userRepo, friendRepo, momentRepo, chatRepo, hub, lg)
 
 	engine := router.New(router.Deps{
 		Config: cfg,
@@ -91,6 +94,7 @@ func main() {
 		Friend: v1.NewFriendHandler(friendSvc),
 		Chat:   v1.NewChatHandler(chatSvc),
 		File:   v1.NewFileHandler(fileSvc),
+		Moment: v1.NewMomentHandler(momentSvc),
 		Hub:    hub,
 		JWT:    tm,
 		Cache:  rdb,

@@ -24,6 +24,7 @@ type Deps struct {
 	Friend *v1.FriendHandler
 	Chat   *v1.ChatHandler
 	File   *v1.FileHandler
+	Moment *v1.MomentHandler
 	Hub    *ws.Hub
 	JWT    *jwt.Manager
 	Cache  *cache.Client
@@ -143,6 +144,16 @@ func New(d Deps) *gin.Engine {
 		// 文件（P2）
 		auth.POST("/files/check", d.File.Check)
 		auth.POST("/files/upload", d.File.Upload)
+
+		// 朋友圈（P4）
+		auth.GET("/moments", d.Moment.List)
+		auth.POST("/moments", d.Moment.Create)
+		auth.GET("/moments/:id", d.Moment.Get)
+		auth.DELETE("/moments/:id", d.Moment.Delete)
+		auth.POST("/moments/:id/like", d.Moment.Like)
+		auth.DELETE("/moments/:id/like", d.Moment.Unlike)
+		auth.POST("/moments/:id/comments", d.Moment.CreateComment)
+		auth.DELETE("/moments/:id/comments/:cid", d.Moment.DeleteComment)
 	}
 
 	return r

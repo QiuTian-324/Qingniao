@@ -62,7 +62,7 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ChatDotRound, Setting, SwitchButton, User, UserFilled } from '@element-plus/icons-vue'
+import { ChatDotRound, Picture, Setting, SwitchButton, User, UserFilled } from '@element-plus/icons-vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 import ProfileDialog from '@/components/ProfileDialog.vue'
 import { useUserStore } from '@/stores/user'
@@ -81,6 +81,7 @@ const profileVisible = ref(false)
 const navs = [
   { name: 'chat', path: '/chat', label: '消息', short: '消息', icon: ChatDotRound },
   { name: 'contacts', path: '/contacts', label: '通讯录', short: '通讯录', icon: UserFilled },
+  { name: 'moments', path: '/moments', label: '朋友圈', short: '朋友圈', icon: Picture },
   { name: 'requests', path: '/requests', label: '新的朋友', short: '新朋友', icon: User }
 ]
 
@@ -97,6 +98,9 @@ function onWsEvent(event: WsEvent) {
       break
     case 'friend.removed':
       friendStore.loadFriends()
+      break
+    case 'moment.new':
+      ElMessage.info('好友发布了新动态')
       break
     default:
       break
