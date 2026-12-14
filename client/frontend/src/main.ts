@@ -11,6 +11,7 @@ import router from './router'
 import { onUnauthorized } from './api/request'
 import { useUserStore } from './stores/user'
 import { useFriendStore } from './stores/friend'
+import { useChatStore } from './stores/chat'
 
 const seen = new Set<string>()
 
@@ -58,10 +59,12 @@ router.onError((err) => {
 
 const userStore = useUserStore(pinia)
 const friendStore = useFriendStore(pinia)
+const chatStore = useChatStore(pinia)
 
 onUnauthorized(() => {
   userStore.reset()
   friendStore.reset()
+  chatStore.reset()
   const current = router.currentRoute.value
   if (current.path !== '/login') {
     router.replace({ path: '/login', query: { redirect: current.fullPath } })

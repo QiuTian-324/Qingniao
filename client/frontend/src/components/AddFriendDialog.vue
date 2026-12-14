@@ -83,7 +83,14 @@
 
     <template #footer>
       <el-button @click="visible = false">取消</el-button>
-      <el-button type="primary" :disabled="!selected" :loading="sending" @click="submit">
+      <el-button
+        v-if="selected?.relation === 'friend'"
+        type="primary"
+        @click="startChat"
+      >
+        发消息
+      </el-button>
+      <el-button v-else type="primary" :disabled="!selected" :loading="sending" @click="submit">
         发送申请
       </el-button>
     </template>
@@ -106,6 +113,7 @@ import { useRouter } from 'vue-router'
 const props = defineProps<{ modelValue: boolean }>()
 const emit = defineEmits<{
   (e: 'update:modelValue', value: boolean): void
+  (e: 'picked', uid: string): void
 }>()
 
 const visible = computed({
@@ -155,6 +163,13 @@ function pick(user: UserCard) {
 function goRequests() {
   visible.value = false
   router.push('/requests')
+}
+
+function startChat() {
+  if (!selected.value) return
+  const uid = selected.value.uid
+  visible.value = false
+  emit('picked', uid)
 }
 
 async function submit() {

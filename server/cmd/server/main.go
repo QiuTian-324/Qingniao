@@ -48,7 +48,11 @@ func main() {
 	}
 
 	if cfg.MySQL.AutoMigrate {
-		if err := db.AutoMigrate(&model.User{}, &model.Friendship{}, &model.FriendRequest{}, &model.FriendGroup{}); err != nil {
+		if err := db.AutoMigrate(
+			&model.User{}, &model.Friendship{}, &model.FriendRequest{}, &model.FriendGroup{},
+			&model.Conversation{}, &model.ConversationMember{}, &model.Message{},
+			&model.File{}, &model.MessageDeletion{},
+		); err != nil {
 			lg.Error("数据库迁移失败", "err", err)
 			os.Exit(1)
 		}
@@ -69,12 +73,15 @@ func main() {
 
 	userRepo := repository.NewUserRepo(db)
 	friendRepo := repository.NewFriendRepo(db)
+	chatRepo := repository.NewChatRepo(db)
 
 	hub := ws.NewHub(rdb, tm, lg)
 
 	authSvc := service.NewAuthService(userRepo, rdb, captcha, tm, lg)
 	userSvc := service.NewUserService(userRepo, friendRepo, rdb, lg)
 	friendSvc := service.NewFriendService(userRepo, friendRepo, rdb, hub, lg)
+	chatSvc := service.NewChatService(userRepo, friendRepo, chatRepo, hub, lg)
+	fileSvc := service.NewFileService(chatRepo, "data/files", lg)
 
 	engine := router.New(router.Deps{
 		Config: cfg,
@@ -82,6 +89,8 @@ func main() {
 		Auth:   v1.NewAuthHandler(authSvc),
 		User:   v1.NewUserHandler(userSvc),
 		Friend: v1.NewFriendHandler(friendSvc),
+		Chat:   v1.NewChatHandler(chatSvc),
+		File:   v1.NewFileHandler(fileSvc),
 		Hub:    hub,
 		JWT:    tm,
 		Cache:  rdb,

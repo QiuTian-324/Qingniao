@@ -147,3 +147,99 @@ export interface WsEventLike {
   data: unknown
   ts: number
 }
+
+// ---- 聊天（P1/P2）----
+
+export type ConversationType = 1 | 2
+export type MessageType = 1 | 2 | 3 | 4 | 5 | 6
+export type MessageStatus = 0 | 1 | 2
+
+export interface ChatMessage {
+  id: number
+  conversationId: number
+  senderUid: string
+  senderName: string
+  senderAvatar: string
+  clientMsgId: string
+  seq: number
+  msgType: MessageType
+  content: string
+  extra: Record<string, unknown>
+  replyTo: number | null
+  status: MessageStatus
+  createdAt: string
+}
+
+export interface Conversation {
+  id: number
+  type: ConversationType
+  name: string
+  avatar: string
+  ownerUid: string
+  peerUid: string
+  memberCount: number
+  unreadCount: number
+  pinned: boolean
+  mute: boolean
+  draft: string
+  lastReadSeq: number
+  lastMessage: ChatMessage | null
+  lastMsgAt: string | null
+  createdAt: string
+}
+
+export interface ConversationListResp {
+  total: number
+  list: Conversation[]
+}
+
+export interface MessageListResp {
+  total: number
+  page: number
+  pageSize: number
+  list: ChatMessage[]
+}
+
+export interface SendMessagePayload {
+  clientMsgId: string
+  msgType: MessageType
+  content: string
+  extra?: Record<string, unknown>
+  replyTo?: number | null
+  atUids?: string[]
+}
+
+export interface FileItem {
+  hash: string
+  url: string
+  thumbUrl: string
+  size: number
+  mime: string
+  kind: 1 | 2 | 3
+  width: number
+  height: number
+  duration: number
+}
+
+export interface FileCheckResp {
+  hit: boolean
+  file: FileItem | null
+}
+
+export interface ForwardResp {
+  successCount: number
+  failedIds: number[]
+  messages: ChatMessage[]
+}
+
+export interface MemberItem {
+  uid: string
+  username: string
+  nickname: string
+  avatar: string
+  role: 0 | 1 | 2
+}
+
+export interface MemberListResp {
+  list: MemberItem[]
+}

@@ -93,51 +93,87 @@ CREATE TABLE IF NOT EXISTS `friend_requests` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='好友申请';
 
 -- ----------------------------
--- P1 预留：会话与消息（本期不建接口，先占位便于后续迭代）
+-- 会话与消息（P1/P2，由 AutoMigrate 同步字段）
 -- ----------------------------
 CREATE TABLE IF NOT EXISTS `conversations` (
-  `id`          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  `type`        TINYINT         NOT NULL DEFAULT 1 COMMENT '1 单聊 2 群聊',
-  `name`        VARCHAR(64)     NOT NULL DEFAULT '',
-  `avatar`      VARCHAR(255)    NOT NULL DEFAULT '',
-  `owner_id`    BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  `last_msg_id` BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  `last_msg_at` DATETIME(3)     NULL,
-  `created_at`  DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-  `updated_at`  DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  `id`           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `type`         TINYINT         NOT NULL DEFAULT 1 COMMENT '1 单聊 2 群聊',
+  `name`         VARCHAR(64)     NOT NULL DEFAULT '',
+  `avatar`       VARCHAR(255)    NOT NULL DEFAULT '',
+  `owner_id`     BIGINT UNSIGNED NULL,
+  `last_msg_id`  BIGINT UNSIGNED NULL,
+  `last_msg_at`  DATETIME(3)     NULL,
+  `last_msg_seq` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  `created_at`   DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updated_at`   DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   PRIMARY KEY (`id`),
   KEY `idx_conv_last_msg` (`last_msg_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='会话';
 
 CREATE TABLE IF NOT EXISTS `conversation_members` (
-  `id`                BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  `conversation_id`   BIGINT UNSIGNED NOT NULL,
-  `user_id`           BIGINT UNSIGNED NOT NULL,
-  `unread_count`      INT             NOT NULL DEFAULT 0,
-  `last_read_msg_id`  BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  `mute`              TINYINT(1)      NOT NULL DEFAULT 0,
-  `pinned`            TINYINT(1)      NOT NULL DEFAULT 0,
-  `created_at`        DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-  `updated_at`        DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  `id`               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `conversation_id`  BIGINT UNSIGNED NOT NULL,
+  `user_id`          BIGINT UNSIGNED NOT NULL,
+  `role`             TINYINT         NOT NULL DEFAULT 0 COMMENT '0 普通 1 群主 2 管理员',
+  `unread_count`     INT             NOT NULL DEFAULT 0,
+  `last_read_msg_id` BIGINT UNSIGNED NULL,
+  `last_read_seq`    BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  `mute`             TINYINT(1)      NOT NULL DEFAULT 0,
+  `pinned`           TINYINT(1)      NOT NULL DEFAULT 0,
+  `draft`            VARCHAR(500)    NOT NULL DEFAULT '',
+  `joined_at`        DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `left_at`          DATETIME(3)     NULL,
+  `created_at`       DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updated_at`       DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_conv_user` (`conversation_id`, `user_id`),
-  KEY `idx_member_user` (`user_id`)
+  KEY `idx_user_conv` (`user_id`, `conversation_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='会话成员';
 
 CREATE TABLE IF NOT EXISTS `messages` (
   `id`              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `conversation_id` BIGINT UNSIGNED NOT NULL,
   `sender_id`       BIGINT UNSIGNED NOT NULL,
-  `msg_type`        TINYINT         NOT NULL DEFAULT 1 COMMENT '1 文本 2 图片 3 文件 4 系统',
+  `client_msg_id`   VARCHAR(64)     NOT NULL,
+  `seq`             BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  `msg_type`        TINYINT         NOT NULL DEFAULT 1 COMMENT '1 文本 2 图片 3 文件 4 语音 5 系统 6 分享卡',
   `content`         TEXT            NOT NULL,
   `extra`           JSON            NULL,
-  `status`          TINYINT         NOT NULL DEFAULT 0 COMMENT '0 正常 1 已撤回 2 已删除',
+  `reply_to`        BIGINT UNSIGNED NULL,
+  `status`          TINYINT         NOT NULL DEFAULT 1 COMMENT '0 已撤回 1 正常 2 审核中',
   `created_at`      DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   `updated_at`      DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   PRIMARY KEY (`id`),
-  KEY `idx_msg_conv` (`conversation_id`, `id`),
-  KEY `idx_msg_sender` (`sender_id`)
+  UNIQUE KEY `uk_conv_client_msg` (`conversation_id`, `client_msg_id`),
+  KEY `idx_conv_seq` (`conversation_id`, `seq`),
+  KEY `idx_conv_created` (`conversation_id`, `created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='消息';
+
+CREATE TABLE IF NOT EXISTS `files` (
+  `id`         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `hash`       VARCHAR(64)     NOT NULL COMMENT 'SHA-256 内容哈希',
+  `path`       VARCHAR(255)    NOT NULL,
+  `thumb_path` VARCHAR(255)    NOT NULL DEFAULT '',
+  `size`       BIGINT          NOT NULL DEFAULT 0,
+  `mime`       VARCHAR(64)     NOT NULL DEFAULT '',
+  `kind`       TINYINT         NOT NULL DEFAULT 2 COMMENT '1 图片 2 文件 3 语音',
+  `width`      INT             NOT NULL DEFAULT 0,
+  `height`     INT             NOT NULL DEFAULT 0,
+  `duration`   INT             NOT NULL DEFAULT 0,
+  `ref_count`  INT             NOT NULL DEFAULT 0,
+  `created_at` DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_hash` (`hash`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='去重文件';
+
+CREATE TABLE IF NOT EXISTS `message_deletions` (
+  `id`         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `message_id` BIGINT UNSIGNED NOT NULL,
+  `user_id`    BIGINT UNSIGNED NOT NULL,
+  `created_at` DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_msg_user` (`message_id`, `user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='单方消息删除记录';
 
 CREATE TABLE IF NOT EXISTS `user_settings` (
   `user_id`      BIGINT UNSIGNED NOT NULL,

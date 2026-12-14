@@ -64,3 +64,19 @@ var (
 	ErrGroupDefault   = New(30014, "默认分组不能删除或重命名", http.StatusBadRequest)
 	ErrGroupHasMember = New(30015, "分组内还有好友，请先移动后再删除", http.StatusBadRequest)
 )
+
+// 消息（4xxxx）
+var (
+	ErrConvNotFound    = New(40001, "会话不存在", http.StatusNotFound)
+	ErrNotConvMember   = New(40002, "你不是该会话成员", http.StatusForbidden)
+	ErrMessageNotFound = New(40003, "消息不存在或已删除", http.StatusNotFound)
+	ErrRecallTimeout   = New(40004, "消息超过 2 分钟，无法撤回", http.StatusBadRequest)
+	ErrChatBlocked     = New(40005, "对方已被拉黑或拉黑了你，无法发送", http.StatusBadRequest)
+	ErrGroupFull       = New(40006, "群人数已达上限", http.StatusBadRequest)
+	ErrNoGroupPerm     = New(40007, "只有群主或管理员可执行此操作", http.StatusForbidden)
+	ErrFileHashBad     = New(40008, "文件哈希校验失败", http.StatusBadRequest)
+	ErrFileTooLarge    = New(40009, "文件体积超限", http.StatusRequestEntityTooLarge)
+	ErrFileTypeBad     = New(40010, "不支持的文件类型", http.StatusUnsupportedMediaType)
+	ErrMomentNotFound  = New(40011, "动态不存在或无权查看", http.StatusNotFound)
+	ErrMomentNoAccess  = New(40012, "超出可见范围", http.StatusForbidden)
+)

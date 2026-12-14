@@ -151,6 +151,12 @@ export const api = {
   },
   del<T>(url: string): Promise<T> {
     return http.delete(url) as unknown as Promise<T>
+  },
+  upload<T>(url: string, formData: FormData): Promise<T> {
+    return http.post(url, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 120000
+    }) as unknown as Promise<T>
   }
 }
 

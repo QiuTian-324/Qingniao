@@ -22,6 +22,8 @@ type Deps struct {
 	Auth   *v1.AuthHandler
 	User   *v1.UserHandler
 	Friend *v1.FriendHandler
+	Chat   *v1.ChatHandler
+	File   *v1.FileHandler
 	Hub    *ws.Hub
 	JWT    *jwt.Manager
 	Cache  *cache.Client
@@ -70,6 +72,10 @@ func New(d Deps) *gin.Engine {
 
 	api := r.Group("/api/v1")
 
+	// 文件以 SHA-256 内容哈希寻址，哈希本身即访问凭据，便于 <img>/<audio> 直接引用
+	api.GET("/files/:hash/thumb", d.File.Thumb)
+	api.GET("/files/:hash", d.File.Download)
+
 	// 免登录接口
 	pub := api.Group("/auth")
 	{
@@ -115,6 +121,28 @@ func New(d Deps) *gin.Engine {
 		auth.POST("/friend-requests/:id/accept", d.Friend.Accept)
 		auth.POST("/friend-requests/:id/reject", d.Friend.Reject)
 		auth.POST("/friend-requests/:id/cancel", d.Friend.Cancel)
+
+		// 会话与消息（P1/P2）
+		auth.POST("/conversations", d.Chat.CreateDirect)
+		auth.POST("/conversations/group", d.Chat.CreateGroup)
+		auth.GET("/conversations", d.Chat.ListConversations)
+		auth.GET("/conversations/:id", d.Chat.GetConversation)
+		auth.PUT("/conversations/:id", d.Chat.UpdateConversation)
+		auth.GET("/conversations/:id/members", d.Chat.ListMembers)
+		auth.POST("/conversations/:id/members", d.Chat.InviteMembers)
+		auth.DELETE("/conversations/:id/members/:uid", d.Chat.RemoveMember)
+		auth.PUT("/conversations/:id/members/:uid", d.Chat.UpdateMemberRole)
+		auth.GET("/conversations/:id/messages", d.Chat.ListMessages)
+		auth.POST("/conversations/:id/messages", d.Chat.SendMessage)
+		auth.POST("/conversations/:id/read", d.Chat.MarkRead)
+		auth.GET("/messages/search", d.Chat.SearchMessages)
+		auth.POST("/messages/:id/recall", d.Chat.Recall)
+		auth.DELETE("/messages/:id", d.Chat.DeleteMessage)
+		auth.POST("/messages/:id/forward", d.Chat.Forward)
+
+		// 文件（P2）
+		auth.POST("/files/check", d.File.Check)
+		auth.POST("/files/upload", d.File.Upload)
 	}
 
 	return r

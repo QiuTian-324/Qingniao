@@ -167,7 +167,7 @@
       />
     </section>
 
-    <AddFriendDialog v-model="addVisible" />
+    <AddFriendDialog v-model="addVisible" @picked="goChatWith" />
     <GroupManageDialog v-model="groupManageVisible" />
 
     <el-dialog v-model="blockedVisible" title="黑名单" width="480px" align-center>
@@ -208,12 +208,14 @@ import EmptyState from '@/components/EmptyState.vue'
 import AddFriendDialog from '@/components/AddFriendDialog.vue'
 import GroupManageDialog from '@/components/GroupManageDialog.vue'
 import { useFriendStore } from '@/stores/friend'
+import { useChatStore } from '@/stores/chat'
 import { useAppStore } from '@/stores/app'
 import { formatDateTime } from '@/utils/format'
 import type { BlockedItem, FriendItem } from '@/types'
 
 const router = useRouter()
 const friendStore = useFriendStore()
+const chatStore = useChatStore()
 const appStore = useAppStore()
 
 const keyword = ref('')
@@ -266,8 +268,23 @@ function selectFriend(f: FriendItem) {
   appStore.selectFriend(f.uid)
 }
 
-function startChat() {
-  ElMessage.info('聊天能力将在下一阶段开放，先去整理通讯录吧')
+async function goChatWith(uid: string) {
+  try {
+    await chatStore.openDirect(uid)
+    await router.push('/chat')
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  }
+}
+
+async function startChat() {
+  if (!activeFriend.value) return
+  try {
+    await chatStore.openDirect(activeFriend.value.uid)
+    await router.push('/chat')
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  }
 }
 
 async function editRemark() {

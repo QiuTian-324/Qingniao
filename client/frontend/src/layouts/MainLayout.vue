@@ -67,12 +67,14 @@ import UserAvatar from '@/components/UserAvatar.vue'
 import ProfileDialog from '@/components/ProfileDialog.vue'
 import { useUserStore } from '@/stores/user'
 import { useFriendStore } from '@/stores/friend'
+import { useChatStore } from '@/stores/chat'
 import { connectWS, disconnectWS, type WsEvent } from '@/utils/ws'
 
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 const friendStore = useFriendStore()
+const chatStore = useChatStore()
 
 const profileVisible = ref(false)
 
@@ -83,6 +85,7 @@ const navs = [
 ]
 
 function onWsEvent(event: WsEvent) {
+  chatStore.handleWsEvent(event)
   switch (event.type) {
     case 'friend_request.new':
       friendStore.loadUnread()
@@ -114,13 +117,18 @@ async function handleLogout() {
   }
   await userStore.logout()
   friendStore.reset()
+  chatStore.reset()
   disconnectWS()
   router.replace('/login')
 }
 
 onMounted(async () => {
   await userStore.ensureProfile()
-  await Promise.all([friendStore.loadUnread(), friendStore.loadFriends()])
+  await Promise.all([
+    friendStore.loadUnread(),
+    friendStore.loadFriends(),
+    chatStore.loadConversations().catch(() => undefined)
+  ])
   connectWS(onWsEvent)
 })
 

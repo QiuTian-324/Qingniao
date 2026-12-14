@@ -72,7 +72,12 @@ export const useFriendStore = defineStore('friend', () => {
     try {
       const currentPage = type === 'received' ? receivedPage.value : sentPage.value
       const page = append ? currentPage + 1 : 1
-      const data = await friendApi.fetchFriendRequests({ type, status, page, pageSize: PAGE_SIZE })
+      const data = await friendApi.fetchFriendRequests({
+        type,
+        status: status === '' ? undefined : String(status),
+        page,
+        pageSize: PAGE_SIZE
+      })
       if (type === 'received') {
         received.value = append ? [...received.value, ...data.list] : data.list
         receivedTotal.value = data.total

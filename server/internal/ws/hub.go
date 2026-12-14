@@ -27,7 +27,7 @@ type Event struct {
 
 type Hub struct {
 	mu      sync.RWMutex
-	clients map[string]*Client // uid -> client（P0 单端在线，新连接顶掉旧连接）
+	clients map[string]map[*Client]struct{} // uid -> 多端连接集合（多端消息漫游）
 
 	cache    *cache.Client
 	tm       *jwt.Manager
@@ -37,7 +37,7 @@ type Hub struct {
 
 func NewHub(c *cache.Client, tm *jwt.Manager, log *slog.Logger) *Hub {
 	return &Hub{
-		clients: make(map[string]*Client),
+		clients: make(map[string]map[*Client]struct{}),
 		cache:   c,
 		tm:      tm,
 		log:     log,
@@ -51,21 +51,30 @@ func NewHub(c *cache.Client, tm *jwt.Manager, log *slog.Logger) *Hub {
 
 func (h *Hub) register(c *Client) {
 	h.mu.Lock()
-	old := h.clients[c.uid]
-	h.clients[c.uid] = c
-	h.mu.Unlock()
-	if old != nil && old != c {
-		old.close()
+	set, ok := h.clients[c.uid]
+	if !ok {
+		set = make(map[*Client]struct{})
+		h.clients[c.uid] = set
 	}
+	set[c] = struct{}{}
+	h.mu.Unlock()
 }
 
 func (h *Hub) unregister(c *Client) {
 	h.mu.Lock()
-	if cur, ok := h.clients[c.uid]; ok && cur == c {
-		delete(h.clients, c.uid)
+	offline := false
+	if set, ok := h.clients[c.uid]; ok {
+		delete(set, c)
+		if len(set) == 0 {
+			delete(h.clients, c.uid)
+			offline = true
+		}
 	}
 	h.mu.Unlock()
-	h.cache.SetOffline(context.Background(), c.uid)
+	// 只有最后一端断开才置离线，避免多端互相顶掉在线状态
+	if offline {
+		h.cache.SetOffline(context.Background(), c.uid)
+	}
 }
 
 // Push 向指定用户单播；用户不在线时静默丢弃（离线消息由 P1 的消息表补齐）。
@@ -80,17 +89,20 @@ func (h *Hub) Push(uid, event string, data any) {
 	}
 
 	h.mu.RLock()
-	c, ok := h.clients[uid]
-	h.mu.RUnlock()
-	if !ok {
-		return
+	set := h.clients[uid]
+	targets := make([]*Client, 0, len(set))
+	for c := range set {
+		targets = append(targets, c)
 	}
-	select {
-	case c.send <- payload:
-	default:
-		// 发送缓冲满，说明客户端处理不过来，主动断开等待重连
-		h.log.Warn("ws send buffer full, closing", "uid", uid)
-		c.close()
+	h.mu.RUnlock()
+	for _, c := range targets {
+		select {
+		case c.send <- payload:
+		default:
+			// 发送缓冲满，说明该端处理不过来，主动断开等待重连
+			h.log.Warn("ws send buffer full, closing", "uid", uid)
+			c.close()
+		}
 	}
 }
 

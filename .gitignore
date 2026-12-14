@@ -10,6 +10,9 @@ client/bin/
 *.test
 *.out
 
+# ---- 本地文件存储（开发环境） ----
+server/data/files/
+
 # ---- 日志 ----
 *.log
 npm-debug.log*
