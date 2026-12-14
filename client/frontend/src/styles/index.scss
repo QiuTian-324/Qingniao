@@ -1,0 +1,246 @@
+/* ============================================================
+   设计令牌 + 全局样式
+   ============================================================ */
+:root {
+  --im-primary: #3370ff;
+  --im-primary-hover: #4e83fd;
+  --im-primary-active: #245bdb;
+  --im-primary-light: #e8f0ff;
+
+  --im-success: #34c724;
+  --im-warning: #ff8800;
+  --im-danger: #f54a45;
+
+  --im-text-1: #1f2329;
+  --im-text-2: #646a73;
+  --im-text-3: #8f959e;
+
+  --im-border: #dee0e3;
+  --im-divider: #eff0f1;
+  --im-bg-page: #f5f6f7;
+  --im-bg-sidebar: #f2f3f5;
+  --im-bg-card: #ffffff;
+  --im-bg-hover: #f2f3f5;
+  --im-bg-active: #e8f0ff;
+
+  --im-radius-sm: 6px;
+  --im-radius-md: 8px;
+  --im-radius-lg: 12px;
+
+  --im-shadow-pop: 0 8px 24px rgba(31, 35, 41, 0.12);
+  --im-shadow-card: 0 2px 8px rgba(31, 35, 41, 0.06);
+
+  --im-sidebar-w: 72px;
+  --im-list-w: 300px;
+
+  /* Element Plus 主题变量覆盖 */
+  --el-color-primary: #3370ff;
+  --el-color-primary-light-3: #6690ff;
+  --el-color-primary-light-5: #99b4ff;
+  --el-color-primary-light-7: #ccd9ff;
+  --el-color-primary-light-8: #e0e8ff;
+  --el-color-primary-light-9: #edf2ff;
+  --el-color-primary-dark-2: #245bdb;
+  --el-color-success: #34c724;
+  --el-color-danger: #f54a45;
+  --el-color-warning: #ff8800;
+  --el-border-radius-base: 6px;
+  --el-border-color: #dee0e3;
+  --el-border-color-light: #eff0f1;
+  --el-text-color-primary: #1f2329;
+  --el-text-color-regular: #646a73;
+  --el-text-color-secondary: #8f959e;
+  --el-font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--el-font-family);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--im-text-1);
+  background: var(--im-bg-page);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow: hidden;
+  user-select: none;
+}
+
+a {
+  color: var(--im-primary);
+  text-decoration: none;
+}
+
+input,
+textarea {
+  user-select: text;
+}
+
+/* 细滚动条 */
+.im-scroll {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #c7c9cc transparent;
+
+  &::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  &::-webkit-scrollbar-thumb {
+    background: #c7c9cc;
+    border-radius: 3px;
+  }
+  &::-webkit-scrollbar-thumb:hover {
+    background: #a9adb3;
+  }
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+.text-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flex {
+  display: flex;
+}
+.flex-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.flex-1 {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 未读徽标 */
+.im-badge {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--im-danger);
+  color: #fff;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+  font-weight: 500;
+}
+
+/* 通用卡片 */
+.im-card {
+  background: var(--im-bg-card);
+  border-radius: var(--im-radius-md);
+  border: 1px solid var(--im-divider);
+}
+
+/* 页面淡入 */
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.16s ease;
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
+/* Element Plus 局部微调 */
+.el-button {
+  font-weight: 400;
+}
+.el-dialog {
+  border-radius: var(--im-radius-lg);
+  overflow: hidden;
+}
+.el-dialog__header {
+  margin-right: 0;
+  padding: 20px 24px 12px;
+  font-weight: 600;
+}
+.el-dialog__body {
+  padding: 8px 24px 20px;
+}
+.el-dialog__footer {
+  padding: 12px 24px 20px;
+}
+.el-input__wrapper {
+  box-shadow: 0 0 0 1px var(--im-border) inset;
+}
+.el-message {
+  border-radius: var(--im-radius-md);
+}
+
+/* ============================================================
+   列表 + 内容 两栏骨架（聊天 / 通讯录共用）
+   ============================================================ */
+.page-split {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+
+  &__list {
+    width: var(--im-list-w);
+    flex: 0 0 var(--im-list-w);
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid var(--im-divider);
+    background: var(--im-bg-card);
+    min-width: 0;
+  }
+
+  &__main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--im-bg-card);
+    overflow: hidden;
+  }
+}
+
+.list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 14px 6px;
+  gap: 8px;
+
+  h1 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--im-text-1);
+  }
+}
+
+.list-search {
+  padding: 6px 12px 10px;
+}
+
+.list-body {
+  flex: 1;
+  padding: 0 8px 16px;
+  min-height: 0;
+}
+
+@media (max-width: 1100px) {
+  :root {
+    --im-list-w: 260px;
+  }
+}

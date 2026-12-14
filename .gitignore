@@ -1,0 +1,33 @@
+# ---- Node / 前端依赖与产物 ----
+node_modules/
+client/frontend/dist/
+*.tsbuildinfo
+
+# ---- Go / 编译产物 ----
+server/bin/
+client/bin/
+*.exe
+*.test
+*.out
+
+# ---- 日志 ----
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# ---- 本地配置与密钥（只提交示例文件） ----
+.env
+server/config/config.yaml
+server/.env
+
+# ---- 工具 / 编辑器 / 系统文件 ----
+.workbuddy/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# ---- 临时文件 ----
+*.tmp
+*.swp
+*.bak

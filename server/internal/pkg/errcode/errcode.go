@@ -1,0 +1,66 @@
+package errcode
+
+import "net/http"
+
+// Error 是业务错误：Code 给前端判断，Msg 直接可展示，HTTP 用于状态码。
+type Error struct {
+	Code int    `json:"code"`
+	Msg  string `json:"message"`
+	HTTP int    `json:"-"`
+}
+
+func (e *Error) Error() string { return e.Msg }
+
+func New(code int, msg string, httpStatus int) *Error {
+	return &Error{Code: code, Msg: msg, HTTP: httpStatus}
+}
+
+// WithMsg 复制一份错误并替换文案，用于补充上下文（如"用户名 xxx 已存在"）。
+func (e *Error) WithMsg(msg string) *Error {
+	cp := *e
+	cp.Msg = msg
+	return &cp
+}
+
+// 通用
+var (
+	ErrParam        = New(10001, "参数校验失败", http.StatusBadRequest)
+	ErrUnauthorized = New(10002, "未登录或登录已失效", http.StatusUnauthorized)
+	ErrForbidden    = New(10003, "没有操作权限", http.StatusForbidden)
+	ErrTooManyReq   = New(10004, "请求过于频繁，请稍后再试", http.StatusTooManyRequests)
+	ErrNotFound     = New(10005, "资源不存在", http.StatusNotFound)
+	ErrInternal     = New(50000, "服务器开小差了，请稍后再试", http.StatusInternalServerError)
+)
+
+// 账号
+var (
+	ErrWrongPassword   = New(20001, "用户名或密码错误", http.StatusBadRequest)
+	ErrUsernameTaken   = New(20002, "用户名已被占用", http.StatusBadRequest)
+	ErrUserDisabled    = New(20003, "账号已被禁用，请联系管理员", http.StatusForbidden)
+	ErrLoginLocked     = New(20004, "失败次数过多，请 15 分钟后再试", http.StatusTooManyRequests)
+	ErrCaptchaInvalid  = New(20005, "验证码错误或已过期", http.StatusBadRequest)
+	ErrOldPassword     = New(20006, "原密码不正确", http.StatusBadRequest)
+	ErrSamePassword    = New(20007, "新密码不能与原密码相同", http.StatusBadRequest)
+	ErrUserNotFound    = New(20008, "用户不存在", http.StatusNotFound)
+	ErrTokenInvalid    = New(20009, "登录凭证无效，请重新登录", http.StatusUnauthorized)
+	ErrAccountConflict = New(20010, "该邮箱或手机号已被绑定", http.StatusBadRequest)
+)
+
+// 好友
+var (
+	ErrAlreadyFriend  = New(30001, "你们已经是好友了", http.StatusBadRequest)
+	ErrAddSelf        = New(30002, "不能添加自己为好友", http.StatusBadRequest)
+	ErrRequestPending = New(30003, "已有待处理的申请，请勿重复提交", http.StatusBadRequest)
+	ErrReversePending = New(30004, "对方已向你发起申请，请到「新的朋友」处理", http.StatusBadRequest)
+	ErrRequestHandled = New(30005, "申请不存在或已处理", http.StatusBadRequest)
+	ErrNotFriend      = New(30006, "你们还不是好友", http.StatusBadRequest)
+	ErrFriendOpLimit  = New(30007, "操作过于频繁，请稍后再试", http.StatusTooManyRequests)
+	ErrTargetNotFound = New(30008, "用户不存在", http.StatusNotFound)
+	ErrBlockedByUser  = New(30009, "对方已将你加入黑名单", http.StatusBadRequest)
+	ErrAlreadyBlocked = New(30010, "你已将该用户加入黑名单，请先解除", http.StatusBadRequest)
+	ErrNotBlocked     = New(30011, "该用户不在你的黑名单中", http.StatusBadRequest)
+	ErrGroupNotFound  = New(30012, "分组不存在", http.StatusNotFound)
+	ErrGroupExists    = New(30013, "分组名称已存在", http.StatusBadRequest)
+	ErrGroupDefault   = New(30014, "默认分组不能删除或重命名", http.StatusBadRequest)
+	ErrGroupHasMember = New(30015, "分组内还有好友，请先移动后再删除", http.StatusBadRequest)
+)

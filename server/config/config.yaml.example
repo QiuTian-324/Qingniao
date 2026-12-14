@@ -1,0 +1,37 @@
+# 复制为 config.yaml 后按本机环境修改；也可用 IM_ 前缀环境变量覆盖。
+server:
+  addr: "0.0.0.0:8080"
+  mode: "debug"          # debug / release
+  readTimeout: 15s
+  writeTimeout: 15s
+  allowOrigins:
+    - "http://localhost:34115"
+    - "http://localhost:5173"
+    - "http://wails.localhost"
+    - "wails://wails"
+
+mysql:
+  # 请替换 <YOUR_MYSQL_PASSWORD> 为本地数据库密码
+  dsn: "root:<YOUR_MYSQL_PASSWORD>@tcp(127.0.0.1:3306)/im_office?charset=utf8mb4&parseTime=True&loc=Local"
+  maxIdleConns: 10
+  maxOpenConns: 100
+  connMaxLifetime: 1h
+  autoMigrate: true
+  logLevel: "warn"        # silent / error / warn / info
+
+redis:
+  addr: "127.0.0.1:6379"
+  password: ""
+  db: 0
+  poolSize: 50
+
+jwt:
+  # 生产环境务必通过环境变量 IM_JWT_SECRET 覆盖，且长度 >= 32
+  secret: "dev-only-secret-change-me-in-production"
+  accessExpire: 2h
+  refreshExpire: 168h
+  issuer: "im-office"
+
+log:
+  level: "debug"          # debug / info / warn / error
+  format: "text"          # text / json
