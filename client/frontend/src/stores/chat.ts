@@ -163,14 +163,15 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  async function sendText(content: string, atUids: string[] = []) {
+  async function sendText(content: string, atUids: string[] = [], replyTo?: number) {
     const text = content.trim()
     if (!text) return null
     return dispatch({
       clientMsgId: newClientMsgId(),
       msgType: 1,
       content: text,
-      atUids: atUids.length ? atUids : undefined
+      atUids: atUids.length ? atUids : undefined,
+      replyTo
     })
   }
 

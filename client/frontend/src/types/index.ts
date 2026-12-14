@@ -154,6 +154,14 @@ export type ConversationType = 1 | 2
 export type MessageType = 1 | 2 | 3 | 4 | 5 | 6
 export type MessageStatus = 0 | 1 | 2
 
+export interface ReplyPreview {
+  id: number
+  senderUid: string
+  senderName: string
+  msgType: MessageType
+  preview: string
+}
+
 export interface ChatMessage {
   id: number
   conversationId: number
@@ -166,6 +174,7 @@ export interface ChatMessage {
   content: string
   extra: Record<string, unknown>
   replyTo: number | null
+  replyPreview?: ReplyPreview | null
   status: MessageStatus
   createdAt: string
 }

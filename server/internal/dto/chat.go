@@ -2,6 +2,15 @@ package dto
 
 import "time"
 
+// ReplyPreview 被引用消息的摘要，服务端解析后直接下发，避免前端为引用再拉一次详情。
+type ReplyPreview struct {
+	ID         uint64 `json:"id"`
+	SenderUID  string `json:"senderUid"`
+	SenderName string `json:"senderName"`
+	MsgType    int8   `json:"msgType"`
+	Preview    string `json:"preview"`
+}
+
 // MessageItem 消息响应体（用户字段对外用 UID）。
 type MessageItem struct {
 	ID             uint64         `json:"id"`
@@ -15,6 +24,7 @@ type MessageItem struct {
 	Content        string         `json:"content"`
 	Extra          map[string]any `json:"extra"`
 	ReplyTo        *uint64        `json:"replyTo"`
+	ReplyPreview   *ReplyPreview  `json:"replyPreview,omitempty"`
 	Status         int8           `json:"status"`
 	CreatedAt      time.Time      `json:"createdAt"`
 }

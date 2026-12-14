@@ -86,6 +86,69 @@ func (s *ChatService) messageItem(m *model.Message, users map[uint64]model.User)
 	return item
 }
 
+// replyPreviewOf 生成被引用消息的一行摘要。
+func replyPreviewOf(m *model.Message) string {
+	switch m.MsgType {
+	case model.MsgImage:
+		return "[图片]"
+	case model.MsgFile:
+		return "[文件]"
+	case model.MsgVoice:
+		return "[语音]"
+	}
+	r := []rune(m.Content)
+	if len(r) > 40 {
+		return string(r[:40]) + "…"
+	}
+	return m.Content
+}
+
+// attachReplyPreviews 批量补全引用摘要，items 与 list 必须同序同长。
+func (s *ChatService) attachReplyPreviews(ctx context.Context, list []model.Message, items []dto.MessageItem) {
+	ids := make([]uint64, 0, len(list))
+	for i := range list {
+		if i < len(items) && list[i].ReplyTo != nil {
+			ids = append(ids, *list[i].ReplyTo)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	replies, err := s.chats.GetMessagesByIDs(ctx, ids)
+	if err != nil {
+		s.log.Warn("load reply messages failed", "err", err)
+		return
+	}
+	senderIDs := make([]uint64, 0, len(replies))
+	for i := range replies {
+		senderIDs = append(senderIDs, replies[i].SenderID)
+	}
+	users := s.userMap(ctx, senderIDs)
+	src := make(map[uint64]model.Message, len(replies))
+	for i := range replies {
+		src[replies[i].ID] = replies[i]
+	}
+	for i := range items {
+		if i >= len(list) || list[i].ReplyTo == nil {
+			continue
+		}
+		q, ok := src[*list[i].ReplyTo]
+		if !ok {
+			items[i].ReplyPreview = &dto.ReplyPreview{ID: *list[i].ReplyTo, Preview: "原消息已不存在"}
+			continue
+		}
+		u := users[q.SenderID]
+		name := u.Nickname
+		if name == "" {
+			name = u.Username
+		}
+		items[i].ReplyPreview = &dto.ReplyPreview{
+			ID: q.ID, SenderUID: u.UID, SenderName: name,
+			MsgType: q.MsgType, Preview: replyPreviewOf(&q),
+		}
+	}
+}
+
 func (s *ChatService) messageItems(ctx context.Context, list []model.Message) []dto.MessageItem {
 	ids := make([]uint64, 0, len(list))
 	for _, m := range list {
@@ -96,6 +159,7 @@ func (s *ChatService) messageItems(ctx context.Context, list []model.Message) []
 	for i := range list {
 		out = append(out, s.messageItem(&list[i], users))
 	}
+	s.attachReplyPreviews(ctx, list, out)
 	return out
 }
 
@@ -388,13 +452,22 @@ func (s *ChatService) SendMessage(ctx context.Context, me CurrentUser, convID ui
 		extra[k] = v
 	}
 	if len(req.AtUIDs) > 0 {
-		atIDs := make([]uint64, 0, len(req.AtUIDs))
+		// 对外只暴露 UID，校验用户存在后按 UID 存，前端可直接用来高亮/提醒
+		uids := make([]string, 0, len(req.AtUIDs))
+		seen := make(map[string]bool, len(req.AtUIDs))
 		for _, uid := range req.AtUIDs {
-			if u, err := s.users.FindByUID(ctx, uid); err == nil {
-				atIDs = append(atIDs, u.ID)
+			uid = strings.TrimSpace(uid)
+			if uid == "" || seen[uid] {
+				continue
+			}
+			if _, err := s.users.FindByUID(ctx, uid); err == nil {
+				seen[uid] = true
+				uids = append(uids, uid)
 			}
 		}
-		extra["atUserIds"] = atIDs
+		if len(uids) > 0 {
+			extra["atUids"] = uids
+		}
 	}
 	extraJSON := "{}"
 	if len(extra) > 0 {
@@ -422,7 +495,13 @@ func (s *ChatService) SendMessage(ctx context.Context, me CurrentUser, convID ui
 	if created && fileHash != "" {
 		_ = s.chats.IncrFileRef(ctx, fileHash)
 	}
-	item := s.messageItem(saved, s.userMap(ctx, []uint64{saved.SenderID}))
+	users := s.userMap(ctx, []uint64{saved.SenderID})
+	item := s.messageItem(saved, users)
+	if saved.ReplyTo != nil {
+		items := []dto.MessageItem{item}
+		s.attachReplyPreviews(ctx, []model.Message{*saved}, items)
+		item = items[0]
+	}
 	if !m.Mute {
 		// 免打扰只影响接收端提醒，消息仍实时推送；由前端按 mute 决定是否提示
 	}

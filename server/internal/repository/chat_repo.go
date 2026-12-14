@@ -217,6 +217,16 @@ func (r *ChatRepo) GetMessage(ctx context.Context, id uint64) (*model.Message, e
 	return &m, nil
 }
 
+// GetMessagesByIDs 批量取消息，用于渲染引用回复的摘要（一次查询，避免 N+1）。
+func (r *ChatRepo) GetMessagesByIDs(ctx context.Context, ids []uint64) ([]model.Message, error) {
+	if len(ids) == 0 {
+		return []model.Message{}, nil
+	}
+	var list []model.Message
+	err := r.db.WithContext(ctx).Where("id IN ?", ids).Find(&list).Error
+	return list, err
+}
+
 // ListMessages 支持 afterSeq 增量拉取与 beforeId 向上翻页，结果按 seq 升序。
 func (r *ChatRepo) ListMessages(ctx context.Context, convID, userID uint64, q dto.MessageQuery) ([]model.Message, error) {
 	tx := r.db.WithContext(ctx).Model(&model.Message{}).

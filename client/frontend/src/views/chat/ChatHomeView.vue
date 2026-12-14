@@ -105,6 +105,10 @@
               <time>{{ formatTime(m.createdAt) }}</time>
             </div>
             <div class="bubble" :class="{ 'bubble--mine': m.senderUid === meUid }">
+              <div v-if="m.replyPreview" class="bubble__quote">
+                <span class="bubble__quote-name">{{ m.replyPreview.senderName }}</span>
+                <span class="bubble__quote-text">{{ m.replyPreview.preview }}</span>
+              </div>
               <template v-if="m.status === 0">消息已撤回</template>
               <template v-else-if="m.msgType === 1">{{ m.content }}</template>
               <template v-else-if="m.msgType === 2">
@@ -125,10 +129,13 @@
               </template>
               <template v-else>{{ m.content }}</template>
             </div>
-            <div v-if="m.senderUid === meUid && m.status !== 0" class="msg-row__actions">
-              <el-button v-if="canRecall(m)" link size="small" @click="recall(m)">撤回</el-button>
-              <el-button link size="small" @click="deleteOne(m)">删除</el-button>
-              <el-button link size="small" @click="openForward(m)">转发</el-button>
+            <div class="msg-row__actions">
+              <el-button v-if="m.status !== 0" link size="small" @click="startReply(m)">引用</el-button>
+              <template v-if="m.senderUid === meUid && m.status !== 0">
+                <el-button v-if="canRecall(m)" link size="small" @click="recall(m)">撤回</el-button>
+                <el-button link size="small" @click="deleteOne(m)">删除</el-button>
+                <el-button link size="small" @click="openForward(m)">转发</el-button>
+              </template>
             </div>
           </div>
         </div>
@@ -152,6 +159,33 @@
             />
           </el-tooltip>
           <span v-if="recording" class="composer__recording">正在录音… {{ recordSeconds }}s</span>
+          <el-tooltip content="表情" placement="top">
+            <el-button circle size="small" @click="toggleEmoji">😊</el-button>
+          </el-tooltip>
+          <el-tooltip v-if="isGroup" content="提及成员" placement="top">
+            <el-button circle size="small" @click="toggleMention">@</el-button>
+          </el-tooltip>
+        </div>
+        <div v-if="replyTarget" class="composer__quote">
+          <div class="composer__quote-body">
+            <strong>{{ replyTarget.senderName }}</strong>
+            <span>{{ preview(replyTarget) }}</span>
+          </div>
+          <el-button link size="small" @click="cancelReply">取消</el-button>
+        </div>
+        <div v-if="emojiVisible" class="composer__emoji">
+          <button v-for="e in EMOJIS" :key="e" type="button" @click="appendEmoji(e)">{{ e }}</button>
+        </div>
+        <div v-if="mentionVisible" class="composer__mention">
+          <div
+            v-for="mem in mentionCandidates"
+            :key="mem.uid"
+            class="composer__mention-item"
+            @click="insertMention(mem)"
+          >
+            {{ mem.nickname || mem.username }}
+          </div>
+          <div v-if="!mentionCandidates.length" class="composer__mention-empty">没有可提及的成员</div>
         </div>
         <el-input
           v-model="draft"
@@ -160,6 +194,7 @@
           resize="none"
           placeholder="输入消息，Enter 发送，Shift+Enter 换行"
           @keydown="onKeydown"
+          @input="onDraftInput"
         />
         <div class="composer__footer">
           <span class="composer__hint">Enter 发送 · Shift+Enter 换行</span>
@@ -326,6 +361,26 @@ const forwardVisible = ref(false)
 const forwardTargets = ref<number[]>([])
 let forwardMessageId = 0
 
+// ---- 引用回复 / 表情 / @提及 ----
+const EMOJIS = [
+  '😀', '😁', '😂', '🤣', '😊', '😍', '😘', '😎', '🤔', '😴', '😭', '😡',
+  '👍', '👎', '👏', '🙏', '💪', '🤝', '🎉', '❤️', '🔥', '✅', '❌', '👌'
+]
+const replyTarget = ref<ChatMessage | null>(null)
+const emojiVisible = ref(false)
+const mentionVisible = ref(false)
+const mentionKeyword = ref('')
+const atUids = ref<string[]>([])
+
+const isGroup = computed(() => chatStore.activeConversation?.type === 2)
+const mentionCandidates = computed(() => {
+  if (!isGroup.value) return []
+  const kw = mentionKeyword.value.trim().toLowerCase()
+  return members.value
+    .filter((m) => m.uid !== meUid.value)
+    .filter((m) => !kw || (m.nickname || m.username).toLowerCase().includes(kw))
+})
+
 const recording = ref(false)
 const recordSeconds = ref(0)
 let recorder: MediaRecorder | null = null
@@ -400,14 +455,80 @@ function onScroll() {
 async function send() {
   const text = draft.value.trim()
   if (!text) return
+  const replyTo = replyTarget.value?.id
+  const ats = [...atUids.value]
   draft.value = ''
+  replyTarget.value = null
+  atUids.value = []
+  emojiVisible.value = false
+  mentionVisible.value = false
   try {
-    await chatStore.sendText(text)
+    await chatStore.sendText(text, ats, replyTo)
     await nextTick()
     scrollToBottom()
   } catch (e) {
     draft.value = text
+    if (replyTo) replyTarget.value = chatStore.activeMessages.find((m) => m.id === replyTo) || null
+    atUids.value = ats
     ElMessage.error((e as Error).message)
+  }
+}
+
+function startReply(msg: ChatMessage) {
+  replyTarget.value = msg
+  emojiVisible.value = false
+  mentionVisible.value = false
+}
+
+function cancelReply() {
+  replyTarget.value = null
+}
+
+function toggleEmoji() {
+  emojiVisible.value = !emojiVisible.value
+  mentionVisible.value = false
+}
+
+function appendEmoji(emoji: string) {
+  draft.value += emoji
+}
+
+async function toggleMention() {
+  mentionVisible.value = !mentionVisible.value
+  emojiVisible.value = false
+  mentionKeyword.value = ''
+  if (mentionVisible.value && !members.value.length) await ensureMembers()
+}
+
+function insertMention(member: MemberItem) {
+  const label = member.nickname || member.username
+  const idx = draft.value.lastIndexOf('@')
+  const head = idx >= 0 ? draft.value.slice(0, idx) : draft.value
+  draft.value = `${head}@${label} `
+  if (!atUids.value.includes(member.uid)) atUids.value.push(member.uid)
+  mentionVisible.value = false
+  mentionKeyword.value = ''
+}
+
+function onDraftInput() {
+  if (!isGroup.value) return
+  if (draft.value.endsWith('@')) {
+    mentionVisible.value = true
+    mentionKeyword.value = ''
+    void ensureMembers()
+  }
+}
+
+async function ensureMembers() {
+  const conv = chatStore.activeConversation
+  if (!conv || conv.type !== 2) {
+    members.value = []
+    return
+  }
+  try {
+    members.value = (await chatApi.listMembers(conv.id)).list
+  } catch {
+    // 成员加载失败不阻塞聊天
   }
 }
 
@@ -653,6 +774,18 @@ function onFriendPicked(uid: string) {
 }
 
 watch(
+  () => chatStore.activeConversation?.id,
+  () => {
+    replyTarget.value = null
+    emojiVisible.value = false
+    mentionVisible.value = false
+    mentionKeyword.value = ''
+    atUids.value = []
+    void ensureMembers()
+  }
+)
+
+watch(
   () => chatStore.activeMessages.length,
   async () => {
     await nextTick()
@@ -746,6 +879,8 @@ onUnmounted(() => {
   &__meta { display: flex; gap: 8px; align-items: center; font-size: 11px; color: var(--im-text-3); margin-bottom: 4px; }
   &--mine &__meta { flex-direction: row-reverse; }
   &__actions { text-align: right; margin-top: 2px; }
+  &--mine &__actions { text-align: right; }
+  &:not(&--mine) &__actions { text-align: left; }
 }
 
 .bubble {
@@ -758,6 +893,31 @@ onUnmounted(() => {
   word-break: break-word;
 
   &--mine { background: var(--im-primary); color: #fff; }
+
+  &__quote {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    max-width: 340px;
+    padding: 5px 8px;
+    margin-bottom: 6px;
+    border-left: 3px solid var(--im-primary);
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.06);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  &--mine &__quote {
+    border-left-color: rgba(255, 255, 255, 0.75);
+    background: rgba(255, 255, 255, 0.16);
+  }
+  &__quote-name { font-weight: 600; opacity: 0.9; }
+  &__quote-text {
+    opacity: 0.82;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 
   &__image { max-width: 240px; max-height: 200px; border-radius: 6px; cursor: zoom-in; display: block; }
   &__file { display: flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; }
@@ -772,6 +932,69 @@ onUnmounted(() => {
   &__recording { font-size: 12px; color: #f56c6c; }
   &__footer { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
   &__hint { font-size: 11px; color: var(--im-text-3); }
+
+  &__quote {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    margin-bottom: 8px;
+    border-left: 3px solid var(--im-primary);
+    border-radius: 6px;
+    background: var(--im-bg-hover);
+    font-size: 12px;
+  }
+  &__quote-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    gap: 6px;
+
+    strong { flex: 0 0 auto; }
+    span {
+      color: var(--im-text-3);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  &__emoji {
+    display: grid;
+    grid-template-columns: repeat(12, 1fr);
+    gap: 2px;
+    padding: 8px;
+    margin-bottom: 8px;
+    border: 1px solid var(--im-border);
+    border-radius: 8px;
+
+    button {
+      border: none;
+      background: transparent;
+      font-size: 18px;
+      line-height: 1.7;
+      cursor: pointer;
+      border-radius: 4px;
+
+      &:hover { background: var(--im-bg-hover); }
+    }
+  }
+
+  &__mention {
+    max-height: 180px;
+    overflow-y: auto;
+    margin-bottom: 8px;
+    border: 1px solid var(--im-border);
+    border-radius: 8px;
+  }
+  &__mention-item {
+    padding: 6px 10px;
+    font-size: 13px;
+    cursor: pointer;
+
+    &:hover { background: var(--im-bg-hover); }
+  }
+  &__mention-empty { padding: 8px 10px; font-size: 12px; color: var(--im-text-3); }
 }
 
 .group-edit { display: flex; gap: 8px; }
