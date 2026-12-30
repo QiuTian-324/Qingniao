@@ -80,3 +80,15 @@ var (
 	ErrMomentNotFound  = New(40011, "动态不存在或无权查看", http.StatusNotFound)
 	ErrMomentNoAccess  = New(40012, "超出可见范围", http.StatusForbidden)
 )
+
+// AI 助手（6xxxx）
+var (
+	ErrAIDisabled      = New(60001, "AI 服务尚未配置", http.StatusServiceUnavailable)
+	ErrAIConvNotFound  = New(60002, "对话不存在", http.StatusNotFound)
+	ErrAIBadInput      = New(60003, "请输入要发送的内容", http.StatusBadRequest)
+	ErrAIModelNotFound = New(60004, "模型不存在或未开通", http.StatusBadRequest)
+	ErrAIUpstream      = New(60005, "AI 服务暂时不可用，请稍后重试", http.StatusBadGateway)
+	ErrAIBadSize       = New(60006, "不支持的图片尺寸", http.StatusBadRequest)
+	ErrAITooFrequent   = New(60007, "AI 请求过于频繁，请稍后再试", http.StatusTooManyRequests)
+	ErrAIBalance       = New(60008, "火山方舟账号余额不足或已欠费，请先充值后再试", http.StatusPaymentRequired)
+)

@@ -16,6 +16,17 @@ type Config struct {
 	Redis  RedisConfig  `yaml:"redis"`
 	JWT    JWTConfig    `yaml:"jwt"`
 	Log    LogConfig    `yaml:"log"`
+	AI     AIConfig     `yaml:"ai"`
+}
+
+// AIConfig 火山方舟（Ark）大模型接入配置。apiKey 为空时 AI 模块整体不可用。
+type AIConfig struct {
+	BaseURL      string        `yaml:"baseUrl"`
+	APIKey       string        `yaml:"apiKey"`
+	DefaultModel string        `yaml:"defaultModel"`
+	Timeout      time.Duration `yaml:"timeout"`
+	MaxTokens    int           `yaml:"maxTokens"`
+	HistoryLimit int           `yaml:"historyLimit"`
 }
 
 type ServerConfig struct {
@@ -133,6 +144,21 @@ func (c *Config) applyDefaults() {
 	if c.Log.Format == "" {
 		c.Log.Format = "text"
 	}
+	if c.AI.BaseURL == "" {
+		c.AI.BaseURL = "https://ark.cn-beijing.volces.com/api/v3"
+	}
+	if c.AI.DefaultModel == "" {
+		c.AI.DefaultModel = "doubao-seed-2-1-lite-260915"
+	}
+	if c.AI.Timeout == 0 {
+		c.AI.Timeout = 120 * time.Second
+	}
+	if c.AI.MaxTokens == 0 {
+		c.AI.MaxTokens = 4096
+	}
+	if c.AI.HistoryLimit == 0 {
+		c.AI.HistoryLimit = 20
+	}
 }
 
 func (c *Config) applyEnv() {
@@ -161,6 +187,15 @@ func (c *Config) applyEnv() {
 	}
 	if v := os.Getenv("IM_LOG_LEVEL"); v != "" {
 		c.Log.Level = v
+	}
+	if v := os.Getenv("IM_AI_API_KEY"); v != "" {
+		c.AI.APIKey = v
+	}
+	if v := os.Getenv("IM_AI_BASE_URL"); v != "" {
+		c.AI.BaseURL = v
+	}
+	if v := os.Getenv("IM_AI_MODEL"); v != "" {
+		c.AI.DefaultModel = v
 	}
 }
 

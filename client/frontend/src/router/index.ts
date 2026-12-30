@@ -42,6 +42,12 @@ const routes: RouteRecordRaw[] = [
         name: 'moments',
         component: () => import('@/views/moments/MomentsView.vue'),
         meta: { title: '朋友圈' }
+      },
+      {
+        path: 'ai',
+        name: 'ai',
+        component: () => import('@/views/ai/AiChatView.vue'),
+        meta: { title: 'AI 助手' }
       }
     ]
   },

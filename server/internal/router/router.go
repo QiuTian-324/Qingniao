@@ -25,6 +25,7 @@ type Deps struct {
 	Chat   *v1.ChatHandler
 	File   *v1.FileHandler
 	Moment *v1.MomentHandler
+	AI     *v1.AIHandler
 	Hub    *ws.Hub
 	JWT    *jwt.Manager
 	Cache  *cache.Client
@@ -154,6 +155,19 @@ func New(d Deps) *gin.Engine {
 		auth.DELETE("/moments/:id/like", d.Moment.Unlike)
 		auth.POST("/moments/:id/comments", d.Moment.CreateComment)
 		auth.DELETE("/moments/:id/comments/:cid", d.Moment.DeleteComment)
+
+		// AI 助手
+		ai := auth.Group("/ai")
+		ai.Use(middleware.RateLimit(d.Cache, 120, time.Minute))
+		{
+			ai.GET("/models", d.AI.Models)
+			ai.GET("/conversations", d.AI.ListConversations)
+			ai.GET("/conversations/:id", d.AI.GetConversation)
+			ai.PUT("/conversations/:id", d.AI.UpdateConversation)
+			ai.DELETE("/conversations/:id", d.AI.DeleteConversation)
+			ai.POST("/chat", d.AI.Chat)
+			ai.POST("/images", d.AI.GenerateImage)
+		}
 	}
 
 	return r

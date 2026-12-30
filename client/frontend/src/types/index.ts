@@ -320,3 +320,88 @@ export interface CreateMomentPayload {
   visibility: MomentVisibility
   visibleUsers: string[]
 }
+
+// ---------- AI 助手 ----------
+export type AIModelCategory = 'chat' | 'image' | 'video' | '3d' | 'other'
+
+export interface AIModelItem {
+  id: string
+  name: string
+  label: string
+  category: AIModelCategory
+  vision: boolean
+  thinking: boolean
+  default: boolean
+}
+
+export interface AIModelListResp {
+  defaultChatModel: string
+  defaultImageModel: string
+  models: AIModelItem[]
+}
+
+export interface AIConversationItem {
+  id: number
+  title: string
+  model: string
+  lastMessageAt: string
+  createdAt: string
+}
+
+export interface AIConversationListResp {
+  list: AIConversationItem[]
+}
+
+export interface AIImageItem {
+  hash: string
+  url: string
+  thumbUrl?: string
+  width?: number
+  height?: number
+}
+
+export interface AIMessageItem {
+  id: number
+  conversationId: number
+  role: 'user' | 'assistant'
+  kind: 'text' | 'image'
+  content: string
+  reasoning?: string
+  model: string
+  images: AIImageItem[]
+  status: string
+  createdAt: string
+}
+
+export interface AIConversationDetail {
+  conversation: AIConversationItem
+  messages: AIMessageItem[]
+}
+
+export interface GenerateAIImageResp {
+  conversationId: number
+  title: string
+  model: string
+  userMessage: AIMessageItem
+  assistantMessage: AIMessageItem
+}
+
+export interface AIChatPayload {
+  conversationId?: number
+  content?: string
+  model?: string
+  thinking?: boolean | null
+  imageHashes?: string[]
+  regenerate?: boolean
+}
+
+export interface AIChatEvent {
+  type: 'conversation' | 'user_message' | 'reasoning' | 'content' | 'done' | 'error'
+  conversationId?: number
+  title?: string
+  model?: string
+  delta?: string
+  message?: AIMessageItem
+  usage?: { promptTokens: number; completionTokens: number }
+  error?: string
+}

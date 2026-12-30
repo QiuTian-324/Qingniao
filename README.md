@@ -1,6 +1,6 @@
 # 青鸟 / Halcyon — 桌面端办公即时通讯
 
-面向企业内部协作的桌面 IM 客户端，支持账号体系、通讯录、好友申请与管理，以及单聊 / 群聊、文本 / 图片 / 文件 / 语音消息（本地文件哈希去重）、引用回复 / 转发 / @提及，以及朋友圈（动态、九宫格图片、点赞、评论、可见范围）。
+面向企业内部协作的桌面 IM 客户端，支持账号体系、通讯录、好友申请与管理，以及单聊 / 群聊、文本 / 图片 / 文件 / 语音消息（本地文件哈希去重）、引用回复 / 转发 / @提及，朋友圈（动态、九宫格图片、点赞、评论、可见范围），以及内置的 AI 助手（类豆包布局，多模型流式对话 / 深度思考 / 图片理解 / 文生图，模型能力由火山方舟提供）。
 
 ## 技术栈
 
@@ -68,6 +68,8 @@ cd client/frontend && npm run dev -- --port 5199
 
 后端配置：首次运行请把 `server/config/config.yaml.example` 复制为 `server/config/config.yaml` 并填写数据库密码；该文件含本地凭证，已加入 `.gitignore`，不会提交到仓库。也可用 `IM_MYSQL_DSN`、`IM_JWT_SECRET` 等环境变量覆盖。
 
+AI 助手使用火山方舟的 OpenAI 兼容接口：在 `server/config/config.yaml` 的 `ai.apiKey` 填入方舟 API Key（或用环境变量 `IM_AI_API_KEY` 覆盖）。各模型需先在火山方舟控制台「开通」，账号需有余额，否则对话会返回余额不足 / 模型未开通的错误提示。
+
 数据库首次初始化：
 
 ```bash
@@ -94,3 +96,4 @@ powershell -ExecutionPolicy Bypass -File .\scripts\e2e-test.ps1
 - [接口设计](docs/04-接口设计.md)
 - [UI 设计规范](docs/05-UI设计规范.md)
 - [聊天与朋友圈设计](docs/06-聊天与朋友圈设计.md)
+- [AI 助手模块设计](docs/07-AI助手设计.md)

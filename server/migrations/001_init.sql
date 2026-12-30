@@ -214,6 +214,39 @@ CREATE TABLE IF NOT EXISTS `moment_comments` (
   KEY `idx_moment_comment` (`moment_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='朋友圈评论';
 
+CREATE TABLE IF NOT EXISTS `ai_conversations` (
+  `id`              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id`         BIGINT UNSIGNED NOT NULL,
+  `title`           VARCHAR(120)    NOT NULL DEFAULT '新对话',
+  `model`           VARCHAR(80)     NOT NULL DEFAULT '',
+  `last_message_at` DATETIME(3)     NULL,
+  `created_at`      DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updated_at`      DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  `deleted_at`      DATETIME(3)     NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_ai_conv_user` (`user_id`),
+  KEY `idx_ai_conversations_deleted_at` (`deleted_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='AI 助手会话';
+
+CREATE TABLE IF NOT EXISTS `ai_messages` (
+  `id`                BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `conversation_id`   BIGINT UNSIGNED NOT NULL,
+  `user_id`           BIGINT UNSIGNED NOT NULL,
+  `role`              VARCHAR(16)     NOT NULL COMMENT 'user / assistant',
+  `kind`              VARCHAR(16)     NOT NULL DEFAULT 'text' COMMENT 'text / image',
+  `content`           LONGTEXT        NULL,
+  `reasoning`         LONGTEXT        NULL COMMENT '深度思考的思维链',
+  `model`             VARCHAR(80)     NOT NULL DEFAULT '',
+  `images`            JSON            NULL COMMENT '图片数组：[{hash,url,thumbUrl,width,height}]',
+  `status`            VARCHAR(16)     NOT NULL DEFAULT 'ok' COMMENT 'ok / partial / error',
+  `prompt_tokens`     INT             NOT NULL DEFAULT 0,
+  `completion_tokens` INT             NOT NULL DEFAULT 0,
+  `created_at`        DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updated_at`        DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  KEY `idx_ai_msg_conv` (`conversation_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='AI 助手消息';
+
 CREATE TABLE IF NOT EXISTS `user_settings` (
   `user_id`      BIGINT UNSIGNED NOT NULL,
   `notify_json`  JSON            NULL,

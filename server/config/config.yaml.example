@@ -35,3 +35,12 @@ jwt:
 log:
   level: "debug"          # debug / info / warn / error
   format: "text"          # text / json
+
+ai:
+  # 火山方舟（Ark）OpenAI 兼容接口；不填 apiKey 则 AI 模块不可用
+  baseUrl: "https://ark.cn-beijing.volces.com/api/v3"
+  apiKey: "<YOUR_ARK_API_KEY>"     # 建议用环境变量 IM_AI_API_KEY 注入
+  defaultModel: "doubao-seed-2-1-lite-260915"
+  timeout: 120s
+  maxTokens: 4096
+  historyLimit: 20

@@ -14,6 +14,7 @@ import (
 	"io"
 	"log/slog"
 	"mime/multipart"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -221,6 +222,86 @@ func (s *FileService) Upload(ctx context.Context, hash, mime, kindHint string, d
 	go s.cleanupOnce()
 	item := s.fileItem(f)
 	return &item, nil
+}
+
+// SaveBytes 保存内存中的图片字节（如 AI 生成图），按 SHA-256 去重，返回文件项。
+func (s *FileService) SaveBytes(ctx context.Context, data []byte, mime string) (*dto.FileItem, error) {
+	if len(data) == 0 {
+		return nil, errcode.ErrFileTypeBad
+	}
+	if mime == "" {
+		mime = http.DetectContentType(data)
+	}
+	mime = normalizeMime(mime)
+	kind, ok := kindFromMime(mime)
+	if !ok || kind != model.FileKindImage {
+		return nil, errcode.ErrFileTypeBad
+	}
+	if len(data) > maxImageSize {
+		return nil, errcode.ErrFileTooLarge
+	}
+	sum := sha256.Sum256(data)
+	hash := hex.EncodeToString(sum[:])
+	if existing, err := s.chats.GetFileByHash(ctx, hash); err == nil {
+		item := s.fileItem(existing)
+		return &item, nil
+	}
+
+	dir := filepath.Join(s.root, "files", hash[:2], hash[2:4])
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		s.log.Error("create file dir failed", "err", err)
+		return nil, errcode.ErrInternal
+	}
+	name := hash + extFromMime(mime)
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		s.log.Error("write file failed", "err", err)
+		return nil, errcode.ErrInternal
+	}
+
+	thumb := ""
+	width, height := 0, 0
+	if img, _, err := image.Decode(bytes.NewReader(data)); err == nil {
+		bounds := img.Bounds()
+		width, height = bounds.Dx(), bounds.Dy()
+		thumbName := hash + "_thumb.jpg"
+		if err := writeThumbnail(img, filepath.Join(dir, thumbName), 320); err == nil {
+			thumb = filepath.Join("files", hash[:2], hash[2:4], thumbName)
+		} else {
+			s.log.Warn("make thumbnail failed", "err", err)
+		}
+	}
+	rel := filepath.Join("files", hash[:2], hash[2:4], name)
+	f := &model.File{
+		Hash: hash, Path: rel, ThumbPath: thumb, Size: int64(len(data)),
+		Mime: mime, Kind: kind, Width: width, Height: height,
+	}
+	if err := s.chats.CreateFile(ctx, f); err != nil {
+		if existing, getErr := s.chats.GetFileByHash(ctx, hash); getErr == nil {
+			item := s.fileItem(existing)
+			return &item, nil
+		}
+		s.log.Error("insert file record failed", "err", err)
+		return nil, errcode.ErrInternal
+	}
+	go s.cleanupOnce()
+	item := s.fileItem(f)
+	return &item, nil
+}
+
+// Retain / Release 维护文件引用计数，供消息保存/删除时调用，避免被清理任务误删。
+func (s *FileService) Retain(ctx context.Context, hash string) {
+	if strings.TrimSpace(hash) == "" {
+		return
+	}
+	_ = s.chats.IncrFileRef(ctx, strings.ToLower(strings.TrimSpace(hash)))
+}
+
+func (s *FileService) Release(ctx context.Context, hash string) {
+	if strings.TrimSpace(hash) == "" {
+		return
+	}
+	_ = s.chats.DecrFileRef(ctx, strings.ToLower(strings.TrimSpace(hash)))
 }
 
 // Resolve 返回文件磁盘路径与记录，thumb=true 优先返回缩略图。
