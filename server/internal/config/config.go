@@ -19,7 +19,7 @@ type Config struct {
 	AI     AIConfig     `yaml:"ai"`
 }
 
-// AIConfig 火山方舟（Ark）大模型接入配置。apiKey 为空时 AI 模块整体不可用。
+// AIConfig 智谱 BigModel（open.bigmodel.cn）大模型接入配置。apiKey 为空时 AI 模块整体不可用。
 type AIConfig struct {
 	BaseURL      string        `yaml:"baseUrl"`
 	APIKey       string        `yaml:"apiKey"`
@@ -145,10 +145,10 @@ func (c *Config) applyDefaults() {
 		c.Log.Format = "text"
 	}
 	if c.AI.BaseURL == "" {
-		c.AI.BaseURL = "https://ark.cn-beijing.volces.com/api/v3"
+		c.AI.BaseURL = "https://open.bigmodel.cn/api/paas/v4"
 	}
 	if c.AI.DefaultModel == "" {
-		c.AI.DefaultModel = "doubao-seed-2-1-lite-260915"
+		c.AI.DefaultModel = "glm-4.5-flash"
 	}
 	if c.AI.Timeout == 0 {
 		c.AI.Timeout = 120 * time.Second

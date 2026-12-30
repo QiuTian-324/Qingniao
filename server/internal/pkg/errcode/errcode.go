@@ -90,5 +90,5 @@ var (
 	ErrAIUpstream      = New(60005, "AI 服务暂时不可用，请稍后重试", http.StatusBadGateway)
 	ErrAIBadSize       = New(60006, "不支持的图片尺寸", http.StatusBadRequest)
 	ErrAITooFrequent   = New(60007, "AI 请求过于频繁，请稍后再试", http.StatusTooManyRequests)
-	ErrAIBalance       = New(60008, "火山方舟账号余额不足或已欠费，请先充值后再试", http.StatusPaymentRequired)
+	ErrAIBalance       = New(60008, "智谱 BigModel 账号余额不足或可用资源包已用完，请充值后再试", http.StatusPaymentRequired)
 )

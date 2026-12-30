@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http"
 	"os"
 	"sort"
 	"strings"
@@ -18,7 +19,7 @@ import (
 	"im/server/internal/config"
 	"im/server/internal/dto"
 	"im/server/internal/model"
-	"im/server/internal/pkg/ark"
+	"im/server/internal/pkg/bigmodel"
 	"im/server/internal/pkg/errcode"
 	"im/server/internal/repository"
 )
@@ -35,19 +36,21 @@ const (
 	aiMaxImageBytes   = 8 << 20
 )
 
+// CogView 尺寸约束：宽高 512–2880、16 的倍数、总像素不超过 2^21。
 var aiImageSizes = map[string]bool{
 	"1024x1024": true, // 1:1
 	"1280x720":  true, // 16:9
 	"720x1280":  true, // 9:16
-	"2048x2048": true, // 2K 方图
+	"1440x720":  true, // 2:1
+	"768x1344":  true, // 9:16 竖图
 }
 
-// AIService AI 助手：会话管理 + 火山方舟流式对话 + 文生图。
+// AIService AI 助手：会话管理 + 智谱 BigModel 流式对话 + 文生图。
 type AIService struct {
-	repo  *repository.AIRepo
-	files *FileService
-	ark   *ark.Client
-	log   *slog.Logger
+	repo   *repository.AIRepo
+	files  *FileService
+	client *bigmodel.Client
+	log    *slog.Logger
 
 	defaultModel string
 	maxTokens    int
@@ -62,7 +65,7 @@ func NewAIService(repo *repository.AIRepo, files *FileService, cfg config.AIConf
 	return &AIService{
 		repo:         repo,
 		files:        files,
-		ark:          ark.New(cfg.BaseURL, cfg.APIKey),
+		client:       bigmodel.New(cfg.BaseURL, cfg.APIKey),
 		log:          log,
 		defaultModel: cfg.DefaultModel,
 		maxTokens:    cfg.MaxTokens,
@@ -71,7 +74,7 @@ func NewAIService(repo *repository.AIRepo, files *FileService, cfg config.AIConf
 }
 
 func (s *AIService) ensureEnabled() error {
-	if !s.ark.Enabled() {
+	if !s.client.Enabled() {
 		return errcode.ErrAIDisabled
 	}
 	return nil
@@ -79,7 +82,7 @@ func (s *AIService) ensureEnabled() error {
 
 // ---------- 模型目录 ----------
 
-// Models 返回可用模型（10 分钟内存缓存）。刷新失败时回退到旧缓存。
+// Models 返回可用模型（10 分钟内存缓存）。刷新失败时回退到旧缓存或内置目录。
 func (s *AIService) Models(ctx context.Context) (*dto.AIModelListResp, error) {
 	s.modelMu.Lock()
 	defer s.modelMu.Unlock()
@@ -92,71 +95,96 @@ func (s *AIService) Models(ctx context.Context) (*dto.AIModelListResp, error) {
 	}
 	mctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	raw, err := s.ark.ListModels(mctx)
+	raw, err := s.client.ListModels(mctx)
+	var cat *dto.AIModelListResp
 	if err != nil {
+		var ae *bigmodel.APIError
+		// 鉴权失败直接报错；其他异常（网络波动等）回退到内置目录，保证界面可用
+		if errors.As(err, &ae) && (ae.Status == http.StatusUnauthorized || ae.Status == http.StatusForbidden) {
+			s.log.Error("list bigmodel models failed", "err", err)
+			return nil, mapUpstreamError(err)
+		}
 		if s.catalog != nil {
-			s.log.Warn("refresh ark models failed, use stale cache", "err", err)
+			s.log.Warn("refresh bigmodel models failed, use stale cache", "err", err)
 			return s.catalog, nil
 		}
-		s.log.Error("list ark models failed", "err", err)
-		return nil, mapArkError(err)
+		s.log.Warn("list bigmodel models failed, use built-in catalog", "err", err)
+		cat = s.buildCatalog(nil)
+	} else {
+		cat = s.buildCatalog(raw)
 	}
-	cat := s.buildCatalog(raw)
 	s.catalog = cat
 	s.catalogAt = time.Now()
 	return cat, nil
 }
 
-func (s *AIService) buildCatalog(raw []ark.Model) *dto.AIModelListResp {
-	// 同一短名有多个日期版本时，取最新创建的版本
-	latest := map[string]ark.Model{}
-	for _, m := range raw {
-		m.ID = strings.TrimSpace(m.ID)
-		if m.ID == "" {
-			continue
-		}
-		if m.Status != "" && m.Status != "Published" {
-			continue
-		}
-		if m.Name == "" {
-			m.Name = m.ID
-		}
-		if prev, ok := latest[m.Name]; !ok || m.Created > prev.Created {
-			latest[m.Name] = m
-		}
+// bigModelEntry 内置模型元信息。智谱 /models 只返回模型 id，免费的 Flash 系列、
+// 视觉模型与 CogView 生图模型不在其中，这里统一维护展示名与能力标记。
+type bigModelEntry struct {
+	ID        string
+	Label     string
+	Category  string // chat / image
+	Vision    bool
+	Thinking  bool // 是否支持深度思考开关（false 时前端不显示开关且不下发 thinking）
+	MaxTokens int  // 模型允许的 max_tokens 上限，0 表示用全局配置
+}
+
+var bigModelCatalog = []bigModelEntry{
+	// 语言模型（glm-4.5-flash、glm-4-flash 为免费模型）
+	{ID: "glm-4.5-flash", Label: "GLM-4.5-Flash", Category: "chat", Thinking: true},
+	{ID: "glm-4-flash", Label: "GLM-4-Flash", Category: "chat"},
+	{ID: "glm-4.7", Label: "GLM-4.7", Category: "chat", Thinking: true},
+	{ID: "glm-4.6", Label: "GLM-4.6", Category: "chat", Thinking: true},
+	{ID: "glm-5.4", Label: "GLM-5.4", Category: "chat"},
+	{ID: "glm-5.3", Label: "GLM-5.3", Category: "chat"},
+	{ID: "glm-5.3-flash", Label: "GLM-5.3-Flash", Category: "chat"},
+	{ID: "glm-5.3-flashx", Label: "GLM-5.3-FlashX", Category: "chat"},
+	{ID: "glm-5.2", Label: "GLM-5.2", Category: "chat"},
+	{ID: "glm-5.1", Label: "GLM-5.1", Category: "chat"},
+	{ID: "glm-5", Label: "GLM-5", Category: "chat"},
+	{ID: "glm-5-turbo", Label: "GLM-5-Turbo", Category: "chat"},
+	{ID: "glm-4.5", Label: "GLM-4.5", Category: "chat", Thinking: true},
+	{ID: "glm-4.5-air", Label: "GLM-4.5-Air", Category: "chat", Thinking: true},
+	// 视觉模型（glm-4v-flash、glm-4.1v-thinking-flash 为免费模型）
+	{ID: "glm-4.5v", Label: "GLM-4.5V", Category: "chat", Vision: true, Thinking: true},
+	{ID: "glm-4.1v-thinking-flash", Label: "GLM-4.1V-Thinking-Flash", Category: "chat", Vision: true},
+	{ID: "glm-4v-flash", Label: "GLM-4V-Flash", Category: "chat", Vision: true, MaxTokens: 1024},
+	// 生图模型
+	{ID: "cogview-3-flash", Label: "CogView-3-Flash", Category: "image"},
+	{ID: "cogview-4", Label: "CogView-4", Category: "image"},
+}
+
+func (s *AIService) buildCatalog(raw []bigmodel.Model) *dto.AIModelListResp {
+	known := make(map[string]bool, len(bigModelCatalog))
+	for _, e := range bigModelCatalog {
+		known[e.ID] = true
 	}
 
-	items := make([]dto.AIModelItem, 0, len(latest))
-	for _, m := range latest {
-		cat := classifyModel(m)
-		if cat == "" {
+	items := make([]dto.AIModelItem, 0, len(bigModelCatalog)+len(raw))
+	for _, e := range bigModelCatalog {
+		items = append(items, dto.AIModelItem{
+			ID: e.ID, Name: e.ID, Label: e.Label,
+			Category: e.Category, Vision: e.Vision, Thinking: e.Thinking,
+		})
+	}
+	// 合并 /models 里新增的模型（展示名直接用大写 id）
+	for _, m := range raw {
+		id := strings.TrimSpace(m.ID)
+		if id == "" || known[id] || strings.Contains(strings.ToLower(id), "legal") {
 			continue
 		}
+		known[id] = true
+		cat := "chat"
+		if strings.HasPrefix(strings.ToLower(id), "cogview") {
+			cat = "image"
+		}
 		items = append(items, dto.AIModelItem{
-			ID:       m.ID,
-			Name:     m.Name,
-			Label:    prettyModelName(m.Name),
-			Category: cat,
-			Vision:   containsStr(m.Inputs, "image"),
-			Thinking: m.Thinking,
+			ID: id, Name: id, Label: strings.ToUpper(id), Category: cat,
 		})
 	}
 
-	order := map[string]int{"chat": 0, "image": 1, "video": 2, "3d": 3, "other": 4}
-	sort.SliceStable(items, func(i, j int) bool {
-		if order[items[i].Category] != order[items[j].Category] {
-			return order[items[i].Category] < order[items[j].Category]
-		}
-		di := strings.HasPrefix(strings.ToLower(items[i].Name), "doubao")
-		dj := strings.HasPrefix(strings.ToLower(items[j].Name), "doubao")
-		if di != dj {
-			return di
-		}
-		return items[i].Name < items[j].Name
-	})
-
 	resp := &dto.AIModelListResp{Models: items}
-	// 默认对话模型：配置项（支持写版本 ID 或短名）
+	// 默认对话模型：优先配置项（支持写模型 id），否则取内置目录第一个语言模型
 	for i := range items {
 		if items[i].Category != "chat" {
 			continue
@@ -164,11 +192,11 @@ func (s *AIService) buildCatalog(raw []ark.Model) *dto.AIModelListResp {
 		if resp.DefaultChatModel == "" {
 			resp.DefaultChatModel = items[i].ID
 		}
-		if s.defaultModel != "" && (items[i].ID == s.defaultModel || items[i].Name == s.defaultModel) {
+		if s.defaultModel != "" && items[i].ID == s.defaultModel {
 			resp.DefaultChatModel = items[i].ID
 		}
 	}
-	// 默认生图模型：优先 Seedream 5.0 Flash，其次任意 seedream
+	// 默认生图模型：优先免费 cogview-3-flash
 	for i := range items {
 		if items[i].Category != "image" {
 			continue
@@ -176,12 +204,9 @@ func (s *AIService) buildCatalog(raw []ark.Model) *dto.AIModelListResp {
 		if resp.DefaultImageModel == "" {
 			resp.DefaultImageModel = items[i].ID
 		}
-		if lower := strings.ToLower(items[i].Name); strings.Contains(lower, "seedream-5-0-flash") {
+		if items[i].ID == "cogview-3-flash" {
 			resp.DefaultImageModel = items[i].ID
 			break
-		}
-		if strings.Contains(strings.ToLower(items[i].Name), "seedream") && !strings.Contains(strings.ToLower(resp.DefaultImageModel), "seedream") {
-			resp.DefaultImageModel = items[i].ID
 		}
 	}
 	for i := range items {
@@ -192,85 +217,13 @@ func (s *AIService) buildCatalog(raw []ark.Model) *dto.AIModelListResp {
 	return resp
 }
 
-func classifyModel(m ark.Model) string {
-	d := strings.ToLower(strings.TrimSpace(m.Domain))
-	if d == "audio" || d == "embedding" || d == "router" {
-		return ""
-	}
-	hasOut := func(v string) bool {
-		for _, o := range m.Outputs {
-			if strings.EqualFold(o, v) {
-				return true
-			}
-		}
-		return false
-	}
-	switch {
-	case hasOut("image") || d == "imagegeneration":
-		return "image"
-	case hasOut("video") || d == "videogeneration":
-		return "video"
-	case hasOut("3d") || d == "3dgeneration":
-		return "3d"
-	case d == "llm" || d == "vlm" || hasOut("text"):
-		return "chat"
-	}
-	return ""
-}
-
-var modelBrandNames = map[string]string{
-	"doubao": "Doubao", "deepseek": "DeepSeek", "glm": "GLM", "kimi": "Kimi", "qwen": "Qwen",
-	"seedream": "Seedream", "seedance": "Seedance", "seed": "Seed", "coze": "Coze",
-	"pro": "Pro", "lite": "Lite", "mini": "Mini", "flash": "Flash", "turbo": "Turbo",
-	"max": "Max", "economy": "Economy", "ga": "GA", "audio": "Audio",
-}
-
-// prettyModelName 把 doubao-seed-2-1-lite 变成展示名 Doubao Seed 2.1 Lite。
-func prettyModelName(name string) string {
-	parts := strings.Split(name, "-")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		if p == "" {
-			continue
-		}
-		if isAllDigits(p) {
-			if len(out) > 0 && strings.ContainsAny(out[len(out)-1], "0123456789") {
-				out[len(out)-1] += "." + p
-				continue
-			}
-			out = append(out, p)
-			continue
-		}
-		if v, ok := modelBrandNames[strings.ToLower(p)]; ok {
-			out = append(out, v)
-			continue
-		}
-		r := []rune(p)
-		r[0] = []rune(strings.ToUpper(string(r[0])))[0]
-		out = append(out, string(r))
-	}
-	return strings.Join(out, " ")
-}
-
-func isAllDigits(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, r := range s {
-		if r < '0' || r > '9' {
-			return false
+func bigModelTokenLimit(id string) int {
+	for _, e := range bigModelCatalog {
+		if e.ID == id {
+			return e.MaxTokens
 		}
 	}
-	return true
-}
-
-func containsStr(list []string, v string) bool {
-	for _, s := range list {
-		if strings.EqualFold(strings.TrimSpace(s), v) {
-			return true
-		}
-	}
-	return false
+	return 0
 }
 
 func (s *AIService) findModel(ctx context.Context, id string) (*dto.AIModelItem, error) {
@@ -613,7 +566,7 @@ func (s *AIService) Chat(ctx context.Context, user CurrentUser, req *dto.CreateA
 		}
 	}
 
-	arkMsgs := s.buildArkMessages(ctx, history, mi.Vision)
+	chatMsgs := s.buildMessages(ctx, history, mi.Vision)
 
 	thinking := ""
 	if req.Thinking != nil && mi.Thinking {
@@ -624,23 +577,27 @@ func (s *AIService) Chat(ctx context.Context, user CurrentUser, req *dto.CreateA
 		}
 	}
 
-	ch, err := s.ark.ChatStream(ctx, ark.ChatRequest{
-		Model: modelID, Messages: arkMsgs, MaxTokens: s.maxTokens, Thinking: thinking,
+	maxTokens := s.maxTokens
+	if limit := bigModelTokenLimit(modelID); limit > 0 && maxTokens > limit {
+		maxTokens = limit
+	}
+	ch, err := s.client.ChatStream(ctx, bigmodel.ChatRequest{
+		Model: modelID, Messages: chatMsgs, MaxTokens: maxTokens, Thinking: thinking,
 	})
 	if err != nil {
-		s.log.Error("ark chat stream failed", "model", modelID, "err", err)
-		return mapArkError(err)
+		s.log.Error("bigmodel chat stream failed", "model", modelID, "err", err)
+		return mapUpstreamError(err)
 	}
 
 	var contentBuf, reasonBuf strings.Builder
-	var usage *ark.Usage
+	var usage *bigmodel.Usage
 	streamErr := ""
 	aborted := false
 	for ck := range ch {
 		if ck.Err != nil {
 			if ctx.Err() == nil {
 				streamErr = truncateRunes(upstreamDetail(ck.Err), 200)
-				s.log.Error("ark stream interrupted", "err", ck.Err)
+				s.log.Error("bigmodel stream interrupted", "err", ck.Err)
 			}
 			break
 		}
@@ -737,9 +694,9 @@ func (s *AIService) autoTitle(ctx context.Context, conv *model.AIConversation, a
 	}
 }
 
-func (s *AIService) buildArkMessages(ctx context.Context, history []model.AIMessage, vision bool) []ark.Message {
-	msgs := make([]ark.Message, 0, s.historyLimit+2)
-	msgs = append(msgs, ark.Message{Role: "system", Content: aiSystemPrompt})
+func (s *AIService) buildMessages(ctx context.Context, history []model.AIMessage, vision bool) []bigmodel.Message {
+	msgs := make([]bigmodel.Message, 0, s.historyLimit+2)
+	msgs = append(msgs, bigmodel.Message{Role: "system", Content: aiSystemPrompt})
 
 	window := history
 	if s.historyLimit > 0 && len(window) > s.historyLimit {
@@ -761,31 +718,31 @@ func (s *AIService) buildArkMessages(ctx context.Context, history []model.AIMess
 			if strings.TrimSpace(text) == "" {
 				continue
 			}
-			msgs = append(msgs, ark.Message{Role: "assistant", Content: text})
+			msgs = append(msgs, bigmodel.Message{Role: "assistant", Content: text})
 			continue
 		}
 		// user
 		imgs := parseAIImages(m.Images)
 		if len(imgs) > 0 && vision {
-			parts := make([]ark.ContentPart, 0, len(imgs)+1)
+			parts := make([]bigmodel.ContentPart, 0, len(imgs)+1)
 			if strings.TrimSpace(text) != "" {
-				parts = append(parts, ark.ContentPart{Type: "text", Text: text})
+				parts = append(parts, bigmodel.ContentPart{Type: "text", Text: text})
 			}
 			for _, img := range imgs {
 				if dataURL, ok := s.imageDataURL(ctx, img.Hash); ok {
-					parts = append(parts, ark.ContentPart{Type: "image_url", ImageURL: &ark.ImageURL{URL: dataURL}})
+					parts = append(parts, bigmodel.ContentPart{Type: "image_url", ImageURL: &bigmodel.ImageURL{URL: dataURL}})
 				}
 			}
 			if len(parts) == 0 {
 				continue
 			}
-			msgs = append(msgs, ark.Message{Role: "user", Content: parts})
+			msgs = append(msgs, bigmodel.Message{Role: "user", Content: parts})
 			continue
 		}
 		if strings.TrimSpace(text) == "" {
 			continue
 		}
-		msgs = append(msgs, ark.Message{Role: "user", Content: text})
+		msgs = append(msgs, bigmodel.Message{Role: "user", Content: text})
 	}
 	return msgs
 }
@@ -837,19 +794,31 @@ func (s *AIService) GenerateImage(ctx context.Context, user CurrentUser, req *dt
 	// 先生成，成功后再落库，避免失败时留下空会话/孤立提问
 	imgCtx, cancel := context.WithTimeout(ctx, aiImageGenTimeout)
 	defer cancel()
-	results, err := s.ark.GenerateImage(imgCtx, ark.ImageRequest{Model: modelID, Prompt: prompt, Size: size})
+	results, err := s.client.GenerateImage(imgCtx, bigmodel.ImageRequest{Model: modelID, Prompt: prompt, Size: size})
 	if err != nil {
-		s.log.Error("ark generate image failed", "model", modelID, "err", err)
-		return nil, mapArkError(err)
+		s.log.Error("bigmodel generate image failed", "model", modelID, "err", err)
+		return nil, mapUpstreamError(err)
 	}
 	items := make([]dto.AIImageItem, 0, len(results))
 	for _, r := range results {
-		if strings.TrimSpace(r.B64) == "" {
-			continue
-		}
-		data, derr := base64.StdEncoding.DecodeString(r.B64)
-		if derr != nil || len(data) == 0 {
-			s.log.Error("decode generated image failed", "err", derr)
+		var data []byte
+		switch {
+		case strings.TrimSpace(r.B64) != "":
+			decoded, derr := base64.StdEncoding.DecodeString(r.B64)
+			if derr != nil || len(decoded) == 0 {
+				s.log.Error("decode generated image failed", "err", derr)
+				continue
+			}
+			data = decoded
+		case strings.TrimSpace(r.URL) != "":
+			// 智谱返回的是临时图片 URL，下载后再落本地存储
+			downloaded, _, derr := s.client.FetchImage(imgCtx, r.URL)
+			if derr != nil || len(downloaded) == 0 {
+				s.log.Error("download generated image failed", "err", derr)
+				continue
+			}
+			data = downloaded
+		default:
 			continue
 		}
 		fi, ferr := s.files.SaveBytes(ctx, data, "")
@@ -943,7 +912,7 @@ func truncateRunes(s string, n int) string {
 }
 
 func upstreamDetail(err error) string {
-	var ae *ark.APIError
+	var ae *bigmodel.APIError
 	if errors.As(err, &ae) {
 		if ae.Message != "" {
 			return ae.Message
@@ -956,32 +925,37 @@ func upstreamDetail(err error) string {
 	return err.Error()
 }
 
-// mapArkError 把方舟错误翻译成带业务码的错误。
-func mapArkError(err error) *errcode.Error {
+// mapUpstreamError 把智谱 BigModel 错误翻译成带业务码的错误。
+// 常见业务码：1113 余额不足/无可用资源包，1000-1004 鉴权失败，
+// 1210/1214 参数错误，1211 模型不存在，1301 内容安全，1302-1304 并发/频率/超时，1305 服务异常。
+func mapUpstreamError(err error) *errcode.Error {
 	if err == nil {
 		return errcode.ErrAIUpstream
 	}
-	var ae *ark.APIError
+	var ae *bigmodel.APIError
 	if errors.As(err, &ae) {
 		detail := truncateRunes(ae.Message, 160)
 		low := strings.ToLower(ae.Code + " " + ae.Message)
 		switch {
-		case ae.Status == 401 || ae.Status == 403:
-			if strings.Contains(low, "overdue") || strings.Contains(low, "balance") || strings.Contains(low, "arrear") {
+		case ae.Code == "1113" || strings.Contains(low, "余额不足") || strings.Contains(low, "欠费") ||
+			strings.Contains(low, "balance") || strings.Contains(low, "insufficient") || strings.Contains(low, "arrear"):
+			return errcode.ErrAIBalance
+		case ae.Code == "1000" || ae.Code == "1001" || ae.Code == "1002" || ae.Code == "1003" || ae.Code == "1004" ||
+			ae.Status == 401 || ae.Status == 403:
+			if strings.Contains(low, "余额") || strings.Contains(low, "balance") {
 				return errcode.ErrAIBalance
 			}
-			return errcode.ErrAIUpstream.WithMsg("AI 服务鉴权失败，请检查 API Key 配置")
-		case ae.Status == 429 || strings.Contains(low, "rate limit") || strings.Contains(low, "quota"):
-			return errcode.ErrAITooFrequent
-		case strings.Contains(low, "overdue") || strings.Contains(low, "accountoverdue"):
-			return errcode.ErrAIBalance
-		case strings.Contains(low, "modelnotopen") || strings.Contains(low, "not activated the model") || strings.Contains(low, "not open"):
-			return errcode.ErrAIModelNotFound.WithMsg("该模型尚未在火山方舟开通，请先在控制台开通服务后再使用")
-		case strings.Contains(low, "notfound") || strings.Contains(low, "does not exist") || strings.Contains(low, "not have access"):
-			return errcode.ErrAIModelNotFound.WithMsg("模型不可用：" + detail)
-		case strings.Contains(low, "sensitive") || strings.Contains(low, "risk") || strings.Contains(low, "content filter"):
+			return errcode.ErrAIUpstream.WithMsg("AI 服务鉴权失败，请检查智谱 API Key 配置")
+		case ae.Code == "1211" || strings.Contains(low, "模型不存在") || strings.Contains(low, "model not found") || strings.Contains(low, "does not exist"):
+			return errcode.ErrAIModelNotFound.WithMsg("模型不存在或未开通：" + detail)
+		case ae.Code == "1214" || strings.Contains(low, "size的"):
+			return errcode.ErrAIBadSize
+		case ae.Code == "1301" || strings.Contains(low, "敏感") || strings.Contains(low, "sensitive") || strings.Contains(low, "content filter"):
 			return errcode.ErrAIUpstream.WithMsg("内容被安全策略拦截，请调整后重试")
-		case ae.Status == 400 || strings.Contains(low, "invalidparameter"):
+		case ae.Code == "1302" || ae.Code == "1303" || ae.Code == "1304" || ae.Status == 429 ||
+			strings.Contains(low, "rate limit") || strings.Contains(low, "并发") || strings.Contains(low, "频率"):
+			return errcode.ErrAITooFrequent
+		case ae.Code == "1210" || ae.Status == 400 || strings.Contains(low, "invalid"):
 			return errcode.ErrAIUpstream.WithMsg("请求参数有误：" + detail)
 		default:
 			return errcode.ErrAIUpstream.WithMsg("AI 服务返回错误：" + detail)

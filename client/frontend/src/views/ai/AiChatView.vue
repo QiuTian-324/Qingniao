@@ -40,7 +40,7 @@
 
       <div class="ai-side__foot">
         <span class="ai-side__foot-dot" />
-        <span>由火山方舟提供模型能力</span>
+        <span>由智谱 BigModel 提供模型能力</span>
       </div>
     </aside>
 
@@ -393,7 +393,8 @@ const sizeOptions = [
   { label: '1:1 方图 · 1024', value: '1024x1024' },
   { label: '16:9 横图 · 1280×720', value: '1280x720' },
   { label: '9:16 竖图 · 720×1280', value: '720x1280' },
-  { label: '2K 高清方图 · 2048', value: '2048x2048' }
+  { label: '9:16 竖图 · 768×1344', value: '768x1344' },
+  { label: '2:1 宽图 · 1440×720', value: '1440x720' }
 ]
 
 const chatModels = computed(() => models.value.filter((m) => m.category === 'chat'))
@@ -594,6 +595,7 @@ async function scrollToBottom(force = false) {
   const el = scrollEl.value
   if (!el) return
   if (force || autoScroll) {
+    autoScroll = true
     el.scrollTop = el.scrollHeight
   }
 }
@@ -608,7 +610,7 @@ function scrollIfNeeded(force = false) {
 
 /** 图片是异步加载的，撑开高度后需要再滚一次底 */
 function onImageLoaded() {
-  scrollIfNeeded()
+  void scrollToBottom(true)
 }
 
 // ---------- 输入 ----------
@@ -1282,7 +1284,6 @@ onMounted(() => {
   overflow-y: auto;
   overflow-x: hidden;
   user-select: text;
-  scroll-behavior: smooth;
 }
 
 .ai-loading {

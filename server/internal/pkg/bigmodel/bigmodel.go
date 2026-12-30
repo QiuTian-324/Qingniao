@@ -1,6 +1,6 @@
-// Package ark 封装火山方舟（Volcengine Ark）的 OpenAI 兼容接口：
+// Package bigmodel 封装智谱 BigModel（open.bigmodel.cn）的 OpenAI 兼容接口：
 // 模型列表、流式对话（含思维链）与文生图。
-package ark
+package bigmodel
 
 import (
 	"bufio"
@@ -15,14 +15,14 @@ import (
 	"time"
 )
 
-// Client 是 Ark API 客户端。Key 为空时视为未启用。
+// Client 是智谱 BigModel 客户端。Key 为空时视为未启用。
 type Client struct {
 	baseURL string
 	apiKey  string
 	http    *http.Client
 }
 
-// New 创建客户端。方舟为国内直连服务，这里显式不走系统代理，
+// New 创建客户端。智谱为国内直连服务，这里显式不走系统代理，
 // 避免本机代理异常（如 CONNECT 502）拖垮 AI 模块。
 func New(baseURL, apiKey string) *Client {
 	tr := &http.Transport{
@@ -42,7 +42,7 @@ func New(baseURL, apiKey string) *Client {
 // Enabled 是否配置了 API Key。
 func (c *Client) Enabled() bool { return c != nil && c.apiKey != "" }
 
-// APIError 上游返回的错误。
+// APIError 上游返回的错误。Code 为智谱业务错误码（如 1113 余额不足、1211 模型不存在）。
 type APIError struct {
 	Status  int
 	Code    string
@@ -51,29 +51,46 @@ type APIError struct {
 
 func (e *APIError) Error() string {
 	if e.Code != "" {
-		return fmt.Sprintf("ark %d %s: %s", e.Status, e.Code, e.Message)
+		return fmt.Sprintf("bigmodel %d %s: %s", e.Status, e.Code, e.Message)
 	}
-	return fmt.Sprintf("ark %d: %s", e.Status, e.Message)
+	return fmt.Sprintf("bigmodel %d: %s", e.Status, e.Message)
 }
 
-type errBody struct {
-	Error struct {
-		Code    string `json:"code"`
+type rawAPIError struct {
+	Error *struct {
+		Code    any    `json:"code"`
 		Message string `json:"message"`
 	} `json:"error"`
 }
 
+func errorCode(v any) string {
+	switch c := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return c
+	case float64:
+		return fmt.Sprintf("%.0f", c)
+	default:
+		return fmt.Sprint(c)
+	}
+}
+
 func parseAPIError(status int, raw []byte) error {
-	var eb errBody
+	var eb rawAPIError
 	_ = json.Unmarshal(raw, &eb)
-	msg := eb.Error.Message
+	code, msg := "", ""
+	if eb.Error != nil {
+		code = errorCode(eb.Error.Code)
+		msg = eb.Error.Message
+	}
 	if msg == "" {
 		msg = strings.TrimSpace(string(raw))
 		if len(msg) > 300 {
 			msg = msg[:300]
 		}
 	}
-	return &APIError{Status: status, Code: eb.Error.Code, Message: msg}
+	return &APIError{Status: status, Code: code, Message: msg}
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body any) (*http.Response, error) {
@@ -99,36 +116,13 @@ func (c *Client) do(ctx context.Context, method, path string, body any) (*http.R
 
 // ---------- 模型列表 ----------
 
-// Model 是 /models 返回的一个模型。
+// Model 是 /models 返回的一个模型（智谱只返回 id / created / owned_by）。
 type Model struct {
-	ID       string
-	Name     string
-	Domain   string // LLM / VLM / ImageGeneration / VideoGeneration / 3DGeneration / ...
-	Status   string
-	Created  int64
-	Inputs   []string
-	Outputs  []string
-	Thinking bool
+	ID      string
+	Created int64
 }
 
-type rawModel struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Domain   string `json:"domain"`
-	Status   string `json:"status"`
-	Created  int64  `json:"created"`
-	Modality struct {
-		InputModalities  []string `json:"input_modalities"`
-		OutputModalities []string `json:"output_modalities"`
-	} `json:"modalities"`
-	Features struct {
-		Thinking struct {
-			Types []string `json:"types"`
-		} `json:"thinking"`
-	} `json:"features"`
-}
-
-// ListModels 拉取账号下可用模型。
+// ListModels 拉取账号可见的模型 id 列表。
 func (c *Client) ListModels(ctx context.Context) ([]Model, error) {
 	resp, err := c.do(ctx, http.MethodGet, "/models", nil)
 	if err != nil {
@@ -143,23 +137,19 @@ func (c *Client) ListModels(ctx context.Context) ([]Model, error) {
 		return nil, parseAPIError(resp.StatusCode, raw)
 	}
 	var out struct {
-		Data []rawModel `json:"data"`
+		Data []struct {
+			ID      string `json:"id"`
+			Created int64  `json:"created"`
+		} `json:"data"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, fmt.Errorf("parse models: %w", err)
 	}
 	models := make([]Model, 0, len(out.Data))
 	for _, m := range out.Data {
-		models = append(models, Model{
-			ID:       m.ID,
-			Name:     m.Name,
-			Domain:   m.Domain,
-			Status:   m.Status,
-			Created:  m.Created,
-			Inputs:   m.Modality.InputModalities,
-			Outputs:  m.Modality.OutputModalities,
-			Thinking: len(m.Features.Thinking.Types) > 0,
-		})
+		if strings.TrimSpace(m.ID) != "" {
+			models = append(models, Model{ID: m.ID, Created: m.Created})
+		}
 	}
 	return models, nil
 }
@@ -221,7 +211,7 @@ type streamChunk struct {
 		CompletionTokens int `json:"completion_tokens"`
 	} `json:"usage"`
 	Error *struct {
-		Code    string `json:"code"`
+		Code    any    `json:"code"`
 		Message string `json:"message"`
 	} `json:"error"`
 }
@@ -276,7 +266,7 @@ func (c *Client) ChatStream(ctx context.Context, req ChatRequest) (<-chan Chunk,
 					if uerr := json.Unmarshal([]byte(payload), &sc); uerr == nil {
 						if sc.Error != nil {
 							select {
-							case ch <- Chunk{Err: &APIError{Status: http.StatusBadGateway, Code: sc.Error.Code, Message: sc.Error.Message}}:
+							case ch <- Chunk{Err: &APIError{Status: http.StatusBadGateway, Code: errorCode(sc.Error.Code), Message: sc.Error.Message}}:
 							case <-ctx.Done():
 							}
 							return
@@ -325,10 +315,11 @@ type ImageRequest struct {
 	Size   string
 }
 
-// ImageResult 文生图结果，正常返回 B64（JPEG/PNG base64）。
+// ImageResult 文生图结果。智谱返回临时图片 URL（约 24 小时有效），
+// 需要再调用 FetchImage 下载后落库。
 type ImageResult struct {
-	B64 string
 	URL string
+	B64 string
 }
 
 // GenerateImage 调用 /images/generations 生成图片。
@@ -338,19 +329,16 @@ func (c *Client) GenerateImage(ctx context.Context, req ImageRequest) ([]ImageRe
 		size = "1024x1024"
 	}
 	body := map[string]any{
-		"model":           req.Model,
-		"prompt":          req.Prompt,
-		"size":            size,
-		"n":               1,
-		"response_format": "b64_json",
-		"watermark":       false,
+		"model":  req.Model,
+		"prompt": req.Prompt,
+		"size":   size,
 	}
 	resp, err := c.do(ctx, http.MethodPost, "/images/generations", body)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
 		return nil, err
 	}
@@ -359,8 +347,8 @@ func (c *Client) GenerateImage(ctx context.Context, req ImageRequest) ([]ImageRe
 	}
 	var out struct {
 		Data []struct {
-			B64 string `json:"b64_json"`
 			URL string `json:"url"`
+			B64 string `json:"b64_json"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
@@ -368,10 +356,39 @@ func (c *Client) GenerateImage(ctx context.Context, req ImageRequest) ([]ImageRe
 	}
 	res := make([]ImageResult, 0, len(out.Data))
 	for _, d := range out.Data {
-		res = append(res, ImageResult{B64: d.B64, URL: d.URL})
+		if d.URL != "" || d.B64 != "" {
+			res = append(res, ImageResult{URL: d.URL, B64: d.B64})
+		}
 	}
 	if len(res) == 0 {
-		return nil, errors.New("ark: empty image result")
+		return nil, errors.New("bigmodel: empty image result")
 	}
 	return res, nil
+}
+
+// FetchImage 下载上游生成的图片（智谱返回的临时 URL），返回图片内容与 Content-Type。
+func (c *Client) FetchImage(ctx context.Context, url string) ([]byte, string, error) {
+	if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
+		return nil, "", fmt.Errorf("bigmodel: invalid image url")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", &APIError{Status: resp.StatusCode, Message: "download generated image failed"}
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if err != nil {
+		return nil, "", err
+	}
+	if len(data) == 0 {
+		return nil, "", errors.New("bigmodel: empty image data")
+	}
+	return data, resp.Header.Get("Content-Type"), nil
 }

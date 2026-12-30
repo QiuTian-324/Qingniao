@@ -5,8 +5,8 @@ import "time"
 // AIModelItem 模型选择器里的一个模型。
 type AIModelItem struct {
 	ID       string `json:"id"`
-	Name     string `json:"name"`     // 原始短名，如 doubao-seed-2-1-lite
-	Label    string `json:"label"`    // 展示名，如 Doubao Seed 2.1 Lite
+	Name     string `json:"name"`     // 原始模型名，如 glm-4.5-flash
+	Label    string `json:"label"`    // 展示名，如 GLM-4.5-Flash
 	Category string `json:"category"` // chat / image / video / 3d / other
 	Vision   bool   `json:"vision"`   // 是否支持图片输入
 	Thinking bool   `json:"thinking"` // 是否支持深度思考开关
